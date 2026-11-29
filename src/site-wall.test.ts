@@ -401,11 +401,22 @@ test("the page script never builds HTML from strings — visitor text goes in by
   assert.match(src, /textContent/);
 });
 
-test("the CSP lets Turnstile in, and nothing else new", () => {
+test("the CSP lets in Turnstile and Cloudflare's visit counter, and nothing else", () => {
+  // The counter was allowed on 29 November 2026 by the owner's decision:
+  // Cloudflare was already inserting its script into every page, the policy
+  // refused it, and the visit figures read near nothing. The whole list is
+  // pinned, so a third host cannot arrive unnoticed, and the site must say
+  // in its own words what it counts.
   const headers = fs.readFileSync(path.join(SITE, "_headers"), "utf-8");
-  assert.match(headers, /script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(headers, /script-src 'self' https:\/\/challenges\.cloudflare\.com https:\/\/static\.cloudflareinsights\.com;/);
   assert.match(headers, /frame-src https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(headers, /connect-src 'self' https:\/\/cloudflareinsights\.com;/);
   assert.equal(/script-src[^;]*'unsafe-inline'/.test(headers), false);
+  const about = fs.readFileSync(path.join(SITE, "about.html"), "utf-8");
+  assert.match(about, /id="this-website"[\s\S]*Cloudflare Web Analytics[\s\S]*no cookies/, "the About page says what this website counts");
+  for (const f of fs.readdirSync(SITE).filter((f) => f.endsWith(".html"))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(SITE, f), "utf-8"), /this site collects nothing|We collect nothing/, `${f}: still says the site collects nothing`);
+  }
 });
 
 test("yesterday's visitor keys go within two days on a quiet wall: votes and the operator's reads sweep too", { skip }, async () => {
