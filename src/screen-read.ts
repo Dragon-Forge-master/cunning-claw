@@ -26,8 +26,12 @@ export type ScrollDirection = "none" | "up" | "down";
 export interface ScreenReadDeps {
   /** Capture the window (or the screen) at full resolution; the PNG's path, or an error. */
   capture(window?: string): Promise<{ path?: string; error?: string }>;
-  /** OCR one PNG. */
-  ocr(png: string): Promise<{ ok: boolean; text: string; error?: string }>;
+  /**
+   * OCR one PNG. `text` is one column of lines; `columns`, where the reader
+   * can tell them apart, is each panel of the window as its own column, left
+   * to right (see columnsFromTsv). Columns win when both are given.
+   */
+  ocr(png: string): Promise<{ ok: boolean; text: string; columns?: Panel[]; error?: string }>;
   /** Scroll the window under the pointer one screenful; false where scrolling is unsupported. */
   scroll(direction: "up" | "down", window?: string): Promise<boolean>;
   /** The focused window's title, for the fence's source. */
@@ -89,9 +93,19 @@ export function sameLine(a: string, b: string): boolean {
  * repeated "OK" proves nothing.
  */
 export function overlap(prev: string[], next: string[]): number {
+  return bestOverlap(prev, next).k;
+}
+
+/**
+ * The join itself, with how many of its lines agree exactly. Of the runs
+ * that agree, the one with the most exact lines wins: a reply that repeats
+ * itself, or a numbered list ("1. That's…", "21. That's…"), offers long runs
+ * that agree a letter or two out on every line, and only the true join has
+ * its lines read the same both times.
+ */
+function bestOverlap(prev: string[], next: string[]): { k: number; exact: number } {
   const max = Math.min(prev.length, next.length);
-  let best = 0;
-  let bestExact = 0;
+  let best = { k: 0, exact: 0 };
   for (let k = max; k >= 2; k--) {
     let exact = 0;
     let all = true;
@@ -100,14 +114,11 @@ export function overlap(prev: string[], next: string[]): number {
       if (key(a) === key(b)) exact++;
       else if (!sameLine(a, b)) { all = false; break; }
     }
-    // Every line of the run must agree, a misread letter or two forgiven.
-    // Look-alike list items ("1. Run the tests", "2. Run the tests") also
-    // agree when shifted by one, but they agree with no line exactly, so of
-    // the runs that agree the one with the most exact lines wins, and a run
-    // with none does not count.
-    if (all && exact > bestExact) {
-      best = k;
-      bestExact = exact;
+    // Every line must agree, a misread letter or two forgiven, and some must
+    // agree exactly: a run of look-alike list items shifted by one agrees
+    // with no line exactly.
+    if (all && exact > 0 && (exact > best.exact || (exact === best.exact && exact / k > best.exact / Math.max(1, best.k)))) {
+      best = { k, exact };
     }
   }
   return best;
@@ -121,11 +132,15 @@ export function overlap(prev: string[], next: string[]): number {
  * for. Null when the frames share nothing.
  */
 export function seam(prev: string[], next: string[]): { dropPrev: number; skipNext: number } | null {
-  let best: { dropPrev: number; skipNext: number; k: number } | null = null;
+  let best: { dropPrev: number; skipNext: number; exact: number; junk: number } | null = null;
   for (let a = 0; a <= 2 && a < prev.length; a++) {
     for (let b = 0; b <= 2 && b < next.length; b++) {
-      const k = overlap(prev.slice(0, prev.length - a), next.slice(b));
-      if (k > 0 && (!best || k > best.k)) best = { dropPrev: a, skipNext: b + k, k };
+      const o = bestOverlap(prev.slice(0, prev.length - a), next.slice(b));
+      if (o.k === 0) continue;
+      // Most exact lines first; then the fewest lines written off as junk.
+      if (!best || o.exact > best.exact || (o.exact === best.exact && a + b < best.junk)) {
+        best = { dropPrev: a, skipNext: b + o.k, exact: o.exact, junk: a + b };
+      }
     }
   }
   return best ? { dropPrev: best.dropPrev, skipNext: best.skipNext } : null;
@@ -161,6 +176,139 @@ function sameFrame(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((l, i) => key(l) === key(b[i]));
 }
 
+// ---------------------------------------------------------------------------
+// Panels
+//
+// Read on the operator's screen, 5 December 2026: the Claude window had a side
+// panel open beside the chat, and reading the window as one column of lines
+// (tesseract --psm 4) ran each chat line straight on into the panel's line
+// beside it, so the reply came back interleaved with a body shop's phone
+// number. Tesseract's own layout analysis (--psm 3, its default) keeps panels
+// apart; its one fault here is a numbered list, whose numbers it can take for
+// a narrow column of their own. So the layout is read from its TSV output, the
+// stray numbers are put back on their lines, and each panel is kept, and
+// later joined across scrolls, separately.
+// ---------------------------------------------------------------------------
+
+/** One panel of the window: where it sits across the window, and its lines top to bottom. */
+export interface Panel { left: number; right: number; lines: string[] }
+
+interface OcrLine { text: string; left: number; right: number; top: number; bottom: number }
+interface OcrBlock { left: number; right: number; lines: OcrLine[] }
+
+/** A list marker on its own: "1.", "25),", "iv.", a bullet, as OCR reads them. */
+const MARKER = /^[‘'"`]?(?:[\p{N}]{1,3}|[ivxlc]{1,5}|[a-z])[.):,;]{0,2}$|^[•·▪◦‣\-–—*]$/iu;
+
+/** tesseract's TSV (level 5 rows are words) as blocks of lines, in its reading order. */
+export function blocksFromTsv(tsv: string): OcrBlock[] {
+  const blocks = new Map<string, OcrBlock>();
+  const lines = new Map<string, OcrLine>();
+  for (const row of tsv.split(/\r?\n/).slice(1)) {
+    const c = row.split("\t");
+    if (c.length < 12 || c[0] !== "5") continue;
+    const word = c.slice(11).join("\t").trim();
+    if (!word) continue;
+    const [left, top, width, height] = [6, 7, 8, 9].map((i) => Number(c[i]));
+    const bKey = `${c[1]}.${c[2]}`;
+    let lKey = `${bKey}.${c[3]}.${c[4]}`;
+    // Tesseract can run a chat line and the side panel's line level with it
+    // into one "line". No space between words is several times a word's
+    // height, so a gap like that is where one panel ends and the next begins.
+    let piece = 0;
+    while (lines.get(`${lKey}~${piece}`) && left - lines.get(`${lKey}~${piece}`)!.right > Math.max(48, 3.5 * height)) piece++;
+    lKey = `${lKey}~${piece}`;
+    let line = lines.get(lKey);
+    if (!line) {
+      line = { text: word, left, right: left + width, top, bottom: top + height };
+      lines.set(lKey, line);
+      let block = blocks.get(bKey);
+      if (!block) blocks.set(bKey, (block = { left, right: left + width, lines: [] }));
+      block.lines.push(line);
+    } else {
+      line.text += " " + word;
+      line.right = Math.max(line.right, left + width);
+      line.top = Math.min(line.top, top);
+      line.bottom = Math.max(line.bottom, top + height);
+    }
+    const block = blocks.get(bKey)!;
+    block.left = Math.min(block.left, left);
+    block.right = Math.max(block.right, left + width);
+  }
+  return [...blocks.values()];
+}
+
+/**
+ * Put a list's numbers back on the lines they number, where the layout split
+ * them off. Line by line, not block by block: a misread number ("25),", "31")
+ * can land in a block with its neighbours or on its own.
+ */
+function absorbMarkers(blocks: OcrBlock[]): OcrBlock[] {
+  const all = blocks.flatMap((b) => b.lines);
+  const gone = new Set<OcrLine>();
+  for (const m of all) {
+    if (!MARKER.test(m.text)) continue;
+    const mid = (m.top + m.bottom) / 2;
+    // The nearest line to its right whose height spans the marker's middle.
+    const host = all
+      .filter((l) => l !== m && !gone.has(l) && !MARKER.test(l.text) && l.left > m.left && l.left >= m.right - 10 && l.left - m.right < 80 && l.top <= mid && l.bottom >= mid)
+      .sort((x, y) => x.left - y.left)[0];
+    if (!host) continue;
+    host.text = `${m.text} ${host.text}`;
+    host.left = m.left;
+    gone.add(m);
+  }
+  return blocks
+    .map((b) => ({ ...b, lines: b.lines.filter((l) => !gone.has(l)) }))
+    .filter((b) => b.lines.length > 0);
+}
+
+/**
+ * The window's panels, left to right, each as its lines top to bottom.
+ *
+ * A panel boundary is a strip of the window that no line of text crosses,
+ * with text on both sides of it. It is found from the lines themselves, not
+ * from tesseract's blocks: one garbled half-line at the edge of a view can be
+ * a block as wide as the window, and grouping blocks that overlap then swept
+ * the chat and the side panel into one. A stray line or two crossing the
+ * strip is allowed for, and a line belongs to the panel its left edge is in.
+ */
+export function columnsFromTsv(tsv: string): Panel[] {
+  const lines = absorbMarkers(blocksFromTsv(tsv)).flatMap((b) => b.lines);
+  if (lines.length === 0) return [];
+  const lo = Math.min(...lines.map((l) => l.left));
+  const hi = Math.max(...lines.map((l) => l.right));
+  const allow = Math.max(1, Math.floor(lines.length * 0.03));
+  const cuts: number[] = [];
+  let run: number[] = [];
+  const close = () => {
+    if (run.length) {
+      const x = run[Math.floor(run.length / 2)];
+      const leftSide = lines.filter((l) => l.right <= x).length;
+      const rightSide = lines.filter((l) => l.left >= x).length;
+      if (leftSide >= 3 && rightSide >= 3) cuts.push(x);
+    }
+    run = [];
+  };
+  for (let x = lo + 8; x < hi - 8; x += 4) {
+    const crossing = lines.filter((l) => l.left < x - 2 && l.right > x + 2).length;
+    if (crossing <= allow) run.push(x);
+    else close();
+  }
+  close();
+  const edges = [-Infinity, ...cuts, Infinity];
+  const panels: Panel[] = [];
+  for (let i = 0; i < edges.length - 1; i++) {
+    const mine = lines.filter((l) => l.left >= edges[i] && l.left < edges[i + 1]);
+    if (!mine.length) continue;
+    panels.push({
+      left: Math.min(...mine.map((l) => l.left)),
+      right: Math.max(...mine.map((l) => l.right)),
+      lines: frameLines(mine.sort((a, b) => a.top - b.top || a.left - b.left).map((l) => l.text).join("\n")),
+    });
+  }
+  return panels.filter((p) => p.lines.length > 0);
+}
+
 export interface ReadScreenInput {
   window?: string;
   scroll?: ScrollDirection;
@@ -189,23 +337,38 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
     ? 1
     : Math.max(1, Math.min(MAX_FRAMES, Math.floor(Number(input.maxFrames) || DEFAULT_SCROLLING_FRAMES)));
 
-  const frames: string[][] = [];
+  // Each panel keeps its own run of frames, matched from one look to the
+  // next by where it sits across the window (not by its place in the list:
+  // one stray block makes an extra panel and would shift every one after it),
+  // so a side panel that does not scroll collapses to one copy while the chat
+  // beside it is read through.
+  const panels: { left: number; right: number; frames: string[][] }[] = [];
+  let last: string[] | null = null;
+  let looks = 0;
   let stopped: ReadScreenResult["stopped"] = scroll === "none" ? "one view" : "frame limit";
   for (let i = 0; i < limit; i++) {
     const shot = await deps.capture(input.window);
     if (!shot.path) {
-      return { text: "", source: "", frames: frames.length, stopped, error: shot.error ?? "The screen could not be captured." };
+      return { text: "", source: "", frames: looks, stopped, error: shot.error ?? "The screen could not be captured." };
     }
     const read = await deps.ocr(shot.path);
     if (!read.ok) {
-      return { text: "", source: "", frames: frames.length, stopped, error: read.error ?? "The text on screen could not be read." };
+      return { text: "", source: "", frames: looks, stopped, error: read.error ?? "The text on screen could not be read." };
     }
-    const lines = frameLines(read.text);
-    if (frames.length && sameFrame(frames[frames.length - 1], lines)) {
+    const cols: Panel[] = read.columns ?? [{ left: 0, right: 1, lines: frameLines(read.text) }];
+    const whole = cols.flatMap((c) => c.lines);
+    if (last && sameFrame(last, whole)) {
       stopped = "end reached";
       break;
     }
-    frames.push(lines);
+    looks++;
+    for (const c of cols) {
+      const width = c.right - c.left;
+      const home = panels.find((p) => Math.min(p.right, c.right) - Math.max(p.left, c.left) > 0.5 * Math.min(p.right - p.left, width));
+      if (home) home.frames.push(c.lines);
+      else panels.push({ left: c.left, right: c.right, frames: [c.lines] });
+    }
+    last = whole;
     if (i === limit - 1 || scroll === "none") break;
     if (!(await deps.scroll(scroll, input.window))) {
       stopped = "cannot scroll here";
@@ -213,12 +376,18 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
     }
     await deps.settle();
   }
+  panels.sort((a, b) => a.left - b.left);
 
-  const ordered = scroll === "up" ? [...frames].reverse() : frames;
-  let text = mergeFrames(ordered);
+  const texts = panels.map(({ frames }) => {
+    const ordered = scroll === "up" ? [...frames].reverse() : frames;
+    return mergeFrames(ordered.filter((f) => f.length > 0));
+  }).filter((t) => t.trim());
+  let text = texts.length > 1
+    ? texts.map((t, j) => `[Panel ${j + 1} of ${texts.length}, ${j === 0 ? "left" : j === texts.length - 1 ? "right" : "middle"}]\n${t}`).join("\n\n")
+    : texts[0] ?? "";
   if (text.length > MAX_CHARS) text = (scroll === "up" ? "[… earlier text cut …]\n" + text.slice(-MAX_CHARS) : text.slice(0, MAX_CHARS) + "\n[… later text cut …]");
   const title = (await deps.activeTitle()) ?? input.window ?? "the screen";
-  return { text, source: `screen:${title.slice(0, 80)}`, frames: frames.length, stopped };
+  return { text, source: `screen:${title.slice(0, 80)}`, frames: looks, stopped };
 }
 
 /** The line the model reads above the fenced text: what was read, how, and how far to trust the letters. */

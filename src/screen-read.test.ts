@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { frameLines, mergeFrames, overlap, readScreen, readScreenHeader, sameLine, type ScreenReadDeps } from "./screen-read.js";
+import { columnsFromTsv, frameLines, mergeFrames, overlap, readScreen, readScreenHeader, sameLine, type ScreenReadDeps } from "./screen-read.js";
 import { executeTool, setScreenReaderForTests, type ToolContext } from "./tools.js";
 import { isUntrustedToolName } from "./routing.js";
 
@@ -142,4 +142,63 @@ test("a line cut in half at the window's edge does not break the join", () => {
     mergeFrames([top, bottom]),
     ["first full line of the reply here", "second full line of the reply", "third full line of the reply", "fourth full line of the reply", "fifth full line of the reply"].join("\n"),
   );
+});
+
+// --- panels, from tesseract's TSV ---
+
+/** A tesseract TSV with one row per word: [block, line, left, top, text]. */
+function tsv(words: [number, number, number, number, string][]): string {
+  const head = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
+  return [head, ...words.map(([b, l, left, top, text], i) =>
+    ["5", "1", b, "1", l, i + 1, left, top, text.length * 9, 14, "95", text].join("\t"))].join("\n");
+}
+
+/** Lay a line out word by word from x, as tesseract reports it. */
+function line(block: number, ln: number, x: number, top: number, text: string): [number, number, number, number, string][] {
+  let at = x;
+  return text.split(" ").map((w) => { const row: [number, number, number, number, string] = [block, ln, at, top, w]; at += w.length * 9 + 8; return row; });
+}
+
+test("a side panel beside the chat comes back as its own panel, even where tesseract runs the two into one line", () => {
+  // Read off the operator's screen, 5 Dec: the chat's lines and the calling
+  // screen's lines beside them came back interleaved, word for word.
+  const words = [
+    ...line(1, 1, 40, 10, "That worked. He restarted before you checked"), ...line(1, 1, 900, 10, "Body Shop Calls"),
+    ...line(1, 2, 40, 40, "Now try the read again in the window"), ...line(1, 2, 900, 40, "Scuffed Up"),
+    ...line(1, 3, 40, 70, "Send me what he pastes and I will check it"), ...line(1, 3, 900, 70, "01792 793738"),
+    ...line(1, 4, 40, 100, "restart him with systemctl after any pull"), ...line(1, 4, 900, 100, "WHAT TO SAY"),
+  ];
+  const panels = columnsFromTsv(tsv(words));
+  assert.equal(panels.length, 2);
+  assert.deepEqual(panels[0].lines, ["That worked. He restarted before you checked", "Now try the read again in the window", "Send me what he pastes and I will check it", "restart him with systemctl after any pull"]);
+  assert.deepEqual(panels[1].lines, ["Body Shop Calls", "Scuffed Up", "01792 793738", "WHAT TO SAY"]);
+});
+
+test("a list's numbers, split off into a column of their own, go back on their lines", () => {
+  const words = [
+    ...line(1, 1, 40, 10, "21."), ...line(1, 2, 40, 40, "25),"), ...line(1, 3, 40, 70, "31"),
+    ...line(2, 1, 70, 10, "That is a real limit of the screenshot"),
+    ...line(2, 2, 70, 40, "Tell him to read the reply in full"),
+    ...line(2, 3, 70, 70, "That is a real limit of the screenshot"),
+  ];
+  const panels = columnsFromTsv(tsv(words));
+  assert.equal(panels.length, 1, "the numbers are not a panel");
+  assert.deepEqual(panels[0].lines, ["21. That is a real limit of the screenshot", "25), Tell him to read the reply in full", "31 That is a real limit of the screenshot"]);
+});
+
+test("a reply that repeats itself is joined where it truly overlaps, not where it merely looks alike", () => {
+  // A numbered reply cycling through the same sentences: "1. That's…" and
+  // "21. That's…" are a letter apart, so a long false join agreed line for
+  // line, a letter out each, and swallowed twenty lines (real OCR, 5 Dec).
+  const say = ["That is a real limit of how it reads", "My replies run longer than the window", "Have him read the page in the browser"];
+  const all = Array.from({ length: 30 }, (_, i) => `${i + 1}. ${say[i % 3]}`);
+  const top = all.slice(0, 12), next = all.slice(9, 21), last = all.slice(18, 30);
+  assert.deepEqual(mergeFrames([top, next, last]).split("\n"), all);
+
+  // What OCR actually did: the first line of the next view read "21." as
+  // "1.", which made a false join of the whole view agree exactly once.
+  const prev = all.slice(0, 6);
+  const misread = ["1. " + say[0], ...all.slice(4, 9)];
+  assert.deepEqual(mergeFrames([prev, misread]).split("\n"), all.slice(0, 9), "lines 7 to 9 are kept, not swallowed");
+  assert.equal(overlap(prev, misread), 3, "the true join is three lines, not the whole view");
 });

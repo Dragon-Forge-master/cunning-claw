@@ -32,7 +32,7 @@ import * as remote from "./remote.js";
 import { phoneNotifyTool } from "./ntfy.js";
 import * as sandbox from "./sandbox.js";
 import { docSettings, readDocument } from "./documents.js";
-import { readScreen, readScreenHeader, MAX_FRAMES, type ScreenReadDeps, type ScrollDirection } from "./screen-read.js";
+import { columnsFromTsv, readScreen, readScreenHeader, MAX_FRAMES, type ScreenReadDeps, type ScrollDirection } from "./screen-read.js";
 import { fenceUntrusted } from "./browser-ax.js";
 import { connectorGuide } from "./connector-guide.js";
 import * as marketing from "./marketing.js";
@@ -1673,12 +1673,12 @@ const realScreenReader: ScreenReadDeps = {
     return cap.ok ? { path: raw } : { error: cap.error };
   },
   ocr: async (png) => {
-    // --psm 4 reads the window as one column of lines. The default layout
-    // analysis split a numbered reply into a column of numbers and a column
-    // of sentences, which no frame-joining can put back together.
+    // Tesseract's own layout analysis, as TSV, so the window's panels come
+    // back apart and a list's numbers can be put back on their lines
+    // (columnsFromTsv in screen-read.ts).
     try {
-      const { stdout } = await execFileAsync("tesseract", [png, "stdout", "-l", docSettings().ocrLang, "--psm", "4"], { timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
-      return { ok: true, text: String(stdout) };
+      const { stdout } = await execFileAsync("tesseract", [png, "stdout", "-l", docSettings().ocrLang, "--psm", "3", "tsv"], { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+      return { ok: true, text: "", columns: columnsFromTsv(String(stdout)) };
     } catch (err: any) {
       return {
         ok: false, text: "",
