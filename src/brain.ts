@@ -262,6 +262,19 @@ export function isCreditExhausted(err: unknown): boolean {
 }
 
 /**
+ * The provider would not take an image in the request. Field report, 5 Dec
+ * 2026: a window screenshot of the Claude desktop app went to Gemini through
+ * OpenRouter and came back "Unable to process input image" (400). The base64
+ * was sound, so nothing upstream could have caught it; the turn simply died,
+ * mid-job. The image is the problem, not the brain or the request.
+ */
+export function isImageRejected(err: unknown): boolean {
+  const m = err instanceof Error ? err.message : String(err ?? "");
+  if (!/\b400\b|INVALID_ARGUMENT|invalid_request/i.test(m)) return false;
+  return /(unable to process|could not process|failed to decode|invalid|unsupported|cannot read|could not read)[^.]{0,40}\bimage|image[^.]{0,40}\b(invalid|not supported|unsupported|could not be (processed|decoded)|too (large|small|big))/i.test(m);
+}
+
+/**
  * Should this error move the turn to another brain?
  *
  * isFailoverError covers what any brain can hit — rate limits, outages, a bad

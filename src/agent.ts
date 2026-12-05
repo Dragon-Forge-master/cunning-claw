@@ -15,7 +15,7 @@ import * as coherence from "./coherence.js";
 import { toolDefinitions as mcpToolDefinitions, listMcpStates, listMcpTools } from "./mcp.js";
 import * as diet from "./tool-diet.js";
 import { skillIndex, workspaceSnapshot } from "./workspace.js";
-import { pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted, isGoogleAllowanceSpent, brainKeyEnv, describeBrain, missingKeyHint, brainHasKey, catalog, recordUsage, type BrainSpec } from "./brain.js";
+import { pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted, isImageRejected, isGoogleAllowanceSpent, brainKeyEnv, describeBrain, missingKeyHint, brainHasKey, catalog, recordUsage, type BrainSpec } from "./brain.js";
 import { completeOpenAi } from "./openai-compat.js";
 import { appendJournal, PRACTICE_JOURNAL_DIR, todayJournalSnippet } from "./journal.js";
 import { chromeProfileDir } from "./browser.js";
@@ -424,6 +424,36 @@ function dropCorruptImages(messages: Msg[]): Msg[] {
     });
     return touched ? { ...m, content } : m;
   });
+}
+
+/**
+ * Take the images out of the newest message that has any, leaving a note in
+ * their place that says why and what to do instead. Used once, when the
+ * provider has refused an image (isImageRejected): replaying it would fail the
+ * same way, and the job is usually still possible with the words on screen.
+ * Returns how many were taken out.
+ */
+export function dropNewestImages(messages: Msg[]): number {
+  const note = {
+    type: "text",
+    text: "[The model provider refused this image, so it was taken out. To read what is on the screen, use read_screen, which returns the text; or take a full-screen screenshot rather than a window one.]",
+  };
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!Array.isArray(m.content)) continue;
+    let dropped = 0;
+    const scan = (b: any): any => {
+      if (b?.type === "image") { dropped++; return note; }
+      if (b?.type === "tool_result" && Array.isArray(b.content)) return { ...b, content: b.content.map(scan) };
+      return b;
+    };
+    const content = (m.content as any[]).map(scan);
+    if (dropped) {
+      messages[i] = { ...m, content } as Msg;
+      return dropped;
+    }
+  }
+  return 0;
 }
 
 export function repairHistory(messages: Msg[]): Msg[] {
@@ -932,6 +962,7 @@ export async function runTurn(
     for (let iteration = 0; iteration < config.coherence.maxIterations; iteration++) {
       let toolUses: { id: string; name: string; input: unknown }[] = [];
       let stopReason = "";
+      let imageRetried = false;
 
       while (true) {
         try {
@@ -957,6 +988,13 @@ export async function runTurn(
           // An abandoned turn must not quietly resurrect itself on another
           // brain: cancelTurn() means stop, not "try somewhere else".
           if (turnAbort.signal.aborted) throw new TurnAbandoned("turn was stopped");
+          // The provider would not take an image. Take it out and ask again,
+          // once, on the same brain: the job can usually go on from the words.
+          if (!imageRetried && isImageRejected(err) && dropNewestImages(history) > 0) {
+            imageRetried = true;
+            events.emit("notice", { message: "The brain could not read a screenshot, so it was taken out and the step retried." });
+            continue;
+          }
           let nxt = shouldFailOver(err, spec.id === routedBrainId) ? nextBrain(spec, kind) : null;
           // Out of credit: only a brain on a different key can help, so skip
           // the rest of the chain that shares this one.

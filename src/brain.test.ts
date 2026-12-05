@@ -21,6 +21,7 @@ import {
   resetSpendForTests,
   sessionSpend,
 } from "./brain.js";
+import { isImageRejected } from "./brain.js";
 
 before(() => { pinBrain(null); });
 after(() => { pinBrain(null); });
@@ -227,4 +228,15 @@ test("the Google direct brain is on a model Google still serves", () => {
   const g = catalog().find((b) => b.id === "google");
   assert.ok(g, "google brain missing from the roster");
   assert.notEqual(g!.model, "gemini-2.5-flash");
+});
+
+// Field report, 5 Dec 2026: a window screenshot went to Gemini through
+// OpenRouter and the whole turn died on this.
+test("a provider refusing an image is recognised, and other 400s are not", () => {
+  const real = new Error('OpenAI-compatible API 400: {"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\\n  \\"error\\": {\\n    \\"code\\": 400,\\n    \\"message\\": \\"Unable to process input image. Please retry or report in https://developers.generativeai.google/guide/troubleshooting\\",\\n    \\"status\\": \\"INVALID_ARGUMENT\\"\\n  }\\n}\\n","provider_name":"Google AI Studio"}}}');
+  assert.equal(isImageRejected(real), true);
+  assert.equal(isImageRejected(new Error("API error 400: messages.3.content.0.image.source.base64: Failed to decode image data")), true);
+  assert.equal(isImageRejected(new Error("OpenAI-compatible API 400: tools.0.input_schema is invalid")), false, "a bad tool schema is not an image");
+  assert.equal(isImageRejected(new Error("OpenAI-compatible API 402: insufficient credits")), false);
+  assert.equal(isImageRejected(new Error("Unable to process input image")), false, "without a 400 it is not a refusal of the request");
 });

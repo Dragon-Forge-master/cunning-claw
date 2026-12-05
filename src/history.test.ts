@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
-import { repairHistory } from "./agent.js";
+import { dropNewestImages, repairHistory } from "./agent.js";
 
 /**
  * A tool_use with no tool_result in the next message is a 400 — and once it is
@@ -69,4 +69,24 @@ test("a healthy conversation is left untouched", () => {
     { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "done" }] },
   ];
   assert.deepEqual(repairHistory([...healthy]), healthy);
+});
+
+// Field report, 5 Dec 2026: a provider refused a window screenshot (sound
+// base64, so dropCorruptImages could not see it) and the turn died. The image
+// in the newest tool result is taken out once, with a note saying what to do
+// instead, and the step is asked again.
+test("a refused image is taken out of the newest message only, with a note saying what to use instead", () => {
+  const img = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } };
+  const messages: any[] = [
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: [img, { type: "text", text: "[earlier shot]" }] }] },
+    { role: "assistant", content: [{ type: "tool_use", id: "b", name: "take_screenshot", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "b", content: [img, { type: "text", text: "[screenshot of Claude]" }] }] },
+  ];
+  assert.equal(dropNewestImages(messages), 1);
+  const newest = JSON.stringify(messages[2]);
+  assert.doesNotMatch(newest, /"type":"image"/);
+  assert.match(newest, /read_screen/);
+  assert.match(newest, /\[screenshot of Claude\]/, "the rest of the result stays");
+  assert.match(JSON.stringify(messages[0]), /"type":"image"/, "an earlier image the provider took is left alone");
+  assert.equal(dropNewestImages([{ role: "user", content: "no images" }] as any), 0);
 });
