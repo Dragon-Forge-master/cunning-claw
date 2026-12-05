@@ -98,6 +98,52 @@ export function clearTaskGrant(): void {
 }
 
 /**
+ * The same grant, held for a whole job rather than one turn.
+ *
+ * Field report, 5 Dec 2026: the operator asked for less clicking. The task
+ * grant dies the moment they speak, so a desktop job of "open it, look, click,
+ * type, look again" raised a card at every step after every "carry on", and a
+ * plan could not help because a plan names exact commands and a click is a
+ * pair of coordinates nobody knows in advance. Approving a plan now also
+ * starts a job grant: for as long as the plan lives, what the task grant
+ * covers runs without a card, across turns. It ends when the plan expires or
+ * is cancelled, or the operator presses STOP, and it is suspended while the
+ * injection alarm is up, exactly as the task grant is. It covers nothing the
+ * task grant does not: a send, a payment, a delete, the camera and a step out
+ * of the sandbox still ask every time.
+ */
+let jobGrant: { title: string; until: number } | null = null;
+
+export function grantForJob(title: string, until: number): void {
+  jobGrant = { title, until };
+}
+
+export function clearJobGrant(): boolean {
+  const had = jobGrant !== null;
+  jobGrant = null;
+  return had;
+}
+
+/** The live job grant, if any. An expired one is dropped on read. */
+export function jobGrantStatus(now: number = Date.now()): { title: string; until: number } | null {
+  if (jobGrant && now > jobGrant.until) jobGrant = null;
+  return jobGrant;
+}
+
+/**
+ * Windows where a keystroke or a click can be a send: messengers and mail.
+ * In one of these, Enter is Send and a click may be the Send button, so no
+ * grant waives the card there; the dedicated draft and send tools are the way
+ * in. Matched on the window title, which is all the desktop tells us.
+ */
+const MESSENGER_WINDOW =
+  /\b(whats ?app|signal|telegram|discord|slack|microsoft teams|teams|messenger|messages|imessage|skype|zoom|element|wire|threema|gmail|outlook|thunderbird|mail|proton ?mail|inbox)\b/i;
+
+export function isMessengerWindow(title: string | null | undefined): boolean {
+  return Boolean(title && MESSENGER_WINDOW.test(title));
+}
+
+/**
  * A grant is suspended while the injection alarm is up (src/injection.ts):
  * "stop asking me about this errand" was said about the operator's errand,
  * not about whatever the page the claw just read would like done. It comes
@@ -105,7 +151,7 @@ export function clearTaskGrant(): void {
  * the grant, so in practice the rest of this turn asks, card by card.
  */
 export function taskGrantActive(): boolean {
-  return taskGrant && !injectionAlarm();
+  return (taskGrant || jobGrantStatus() !== null) && !injectionAlarm();
 }
 
 export function needsApproval(

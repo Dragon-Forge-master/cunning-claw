@@ -114,7 +114,9 @@ test("a step must name something concrete", () => {
     { tool: "run_command", match: "   ", summary: "sort it out" },
   ), isDenied);
   assert.equal(vague.ok, false);
-  assert.equal(prepare("Nothing", [], isDenied).ok, false, "an empty plan is not a plan");
+  // A job of clicks and typing has no commands to list (crack-on.test.ts),
+  // but a plan that names neither steps nor a job is still not a plan.
+  assert.equal(prepare("   ", [], isDenied).ok, false, "an empty plan with no title is not a plan");
 });
 
 test("the card spells out every step and marks what cannot be undone", () => {
@@ -129,7 +131,7 @@ test("the card spells out every step and marks what cannot be undone", () => {
   assert.match(card, /dave@example\.com/);
   assert.match(card, /⚠/, "the irreversible step is marked");
   assert.match(card, /1 step\(s\) marked ⚠ cannot be undone/);
-  assert.match(card, /Anything else still asks/);
+  assert.match(card, /any command not listed here/);
 });
 
 test("cancelling a plan puts every card back", () => {

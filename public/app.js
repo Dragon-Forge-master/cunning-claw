@@ -1065,8 +1065,17 @@ es.addEventListener("plan_active", (e) => {
   const { title, total, minutesLeft } = sseData(e);
   const div = document.createElement("div");
   div.className = "guard-chip";
-  div.textContent = `\u25b8 plan approved \u00b7 ${title} \u00b7 ${total} step(s), ${minutesLeft}m`;
-  div.title = "These steps run without asking again. Anything else still raises a card.";
+  div.textContent = `\u25b8 cracking on \u00b7 ${title} \u00b7 ${total} step(s), hands free for ${minutesLeft}m`;
+  div.title = "The listed steps, and the clicks, typing and keys in between, run without asking until the plan ends. Sends, payments, deletes, the camera and messenger windows still raise a card. STOP ends it.";
+  chatLog.appendChild(div);
+  chatLog.scrollTop = chatLog.scrollHeight;
+});
+
+es.addEventListener("plan_ended", (e) => {
+  const { reason } = sseData(e);
+  const div = document.createElement("div");
+  div.className = "guard-chip";
+  div.textContent = `\u25a0 plan ended \u00b7 ${reason === "stopped" ? "stopped" : "cancelled"} \u00b7 every step asks again`;
   chatLog.appendChild(div);
   chatLog.scrollTop = chatLog.scrollHeight;
 });

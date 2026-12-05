@@ -15,7 +15,8 @@ import * as ears from "./ears.js";
 import { redact, redactDeep } from "./redact.js";
 import { banner } from "./banner.js";
 import { board } from "./board.js";
-import { grantForTask } from "./consequence.js";
+import { clearJobGrant, grantForTask } from "./consequence.js";
+import * as workorder from "./workorder.js";
 import { ensureToken, currentToken, requireAuth, issueSession } from "./auth.js";
 import { loadPrefs, savePrefs } from "./hud-prefs.js";
 import { displayHistory } from "./history-view.js";
@@ -458,6 +459,10 @@ app.post("/api/learn/record", async (_req, res) => {
 app.post("/api/cancel", (_req, res) => {
   const { forMs } = turnInFlight();
   const stopped = cancelTurn("operator asked to stop");
+  // STOP ends the job, not only the turn: a running plan and its hands-free
+  // grant go with it, so the next turn asks card by card again.
+  const planEnded = workorder.cancel();
+  if (clearJobGrant() || planEnded) broadcast("plan_ended", { reason: "stopped" });
   if (stopped) {
     broadcast("notice", { message: `Abandoned the request after ${Math.round(forMs / 1000)}s.` });
     // stopped: true is what silences the voice (voice.react) and browser TTS.

@@ -69,7 +69,8 @@ denies everything pending. Learn mode's practice cards (`requestPractice`) go to
 never a phone line, Pocket or ntfy, no timeout, and a phone cannot settle one. Work
 orders (`src/workorder.ts`) let a plan be approved once, but `stepIsCommitting` and the
 identity-file/denylist guards decide what a plan can never pre-authorise. `src/consequence.ts`
-classifies reversibility and holds the per-task grant.
+classifies reversibility and holds the per-task grant, and the job grant an approved plan
+carries across turns until it expires, is cancelled or STOP is pressed.
 
 **Routing** (`src/routing.ts`): tools that return stranger-written text are in
 `UNTRUSTED_TOOLS`; a turn that touches one is pinned to a trusted brain and the taint sticks to

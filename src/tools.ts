@@ -15,7 +15,7 @@ import { homeAssistantTool } from "./home.js";
 import * as mcp from "./mcp.js";
 import { gateUnloadedCall, keepLoaded, loadToolsResult } from "./tool-diet.js";
 import * as tax from "./tax.js";
-import { classifyBrowserAction, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive } from "./consequence.js";
+import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive } from "./consequence.js";
 import { snapshot, record } from "./filewatch.js";
 import { addLesson, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
@@ -385,7 +385,10 @@ export const toolDefinitions: Anthropic.Tool[] = [
       "path, the exact recipient. The operator reads the whole thing and approves it once; " +
       "those exact steps then run without interrupting them again. Anything you did not " +
       "write down still asks, so plan honestly rather than broadly. action 'status' reports " +
-      "what is left, 'cancel' tears the plan up.",
+      "what is left, 'cancel' tears the plan up. Approving a plan also clears the reversible clicks, " +
+      "typing and keystrokes in between, on the screen and in the browser, until the plan ends; so for a " +
+      "hands-on job propose a plan first (steps may be empty when it is all clicks and typing), then " +
+      "carry on without asking in chat. Sends, payments, deletes, the camera and messenger windows still ask.",
     input_schema: {
       type: "object",
       properties: {
@@ -1637,8 +1640,12 @@ export const SYNTHETIC_INPUT_RE =
   /\b(?:xdotool\s+(?:[^|;&]*\b)?(?:type|key|click)\b|ydotool\s+(?:type|key|click)\b|wtype\b|dotool\b|import\s+pyautogui|pyautogui\.|keyboard\.(?:write|press|send)|osascript\b[^|;&]*keystroke|tmux\s+(?:[^|;&]*\s)?send-keys\b|tmux\s+(?:[^|;&]*\s)?send\b|screen\s+[^|;&]*-X\s+stuff\b)/i;
 
 /** The desktop's keyboard, injectable so a test can stand in for the screen and see what would have been typed. */
-type Keyboard = Pick<typeof desktop, "agentTarget" | "pressKeys" | "typeOnDesktop">;
-const realKeyboard: Keyboard = { agentTarget: desktop.agentTarget, pressKeys: desktop.pressKeys, typeOnDesktop: desktop.typeOnDesktop };
+type Keyboard = Pick<typeof desktop, "agentTarget" | "pressKeys" | "typeOnDesktop"> &
+  Partial<Pick<typeof desktop, "activeWindowName" | "clickAt">>;
+const realKeyboard: Keyboard = {
+  agentTarget: desktop.agentTarget, pressKeys: desktop.pressKeys, typeOnDesktop: desktop.typeOnDesktop,
+  activeWindowName: desktop.activeWindowName, clickAt: desktop.clickAt,
+};
 let keyboard: Keyboard = realKeyboard;
 export function setKeyboardForTests(k: Keyboard | null): void {
   keyboard = k ?? realKeyboard;
@@ -1655,14 +1662,14 @@ async function relayToOperator(
   k: Keystrokes,
   input: { window?: string; asking?: string },
   ctx: ToolContext,
-): Promise<{ stop?: string; asked: boolean }> {
+): Promise<{ stop?: string; asked: boolean; title?: string | null }> {
   if (k.kind === "text") {
     const flag = bypassFlag(k.text);
     if (flag) return { stop: bypassRefusal(flag), asked: false };
   }
   const target = await keyboard.agentTarget(input.window);
   if (target.error) return { stop: target.error, asked: false };
-  if (!target.agent) return { asked: false };
+  if (!target.agent) return { asked: false, title: target.title };
   const key = target.title ?? input.window ?? "";
   if (!answersPrompt(k, takePending(key))) {
     if (leavesInstructionPending(k)) notePending(key);
@@ -2671,7 +2678,10 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "plan": {
         const action = String(input.action ?? "propose");
         if (action === "cancel") {
-          return workorder.cancel()
+          const had = workorder.cancel();
+          clearJobGrant();
+          if (had) ctx.emit("plan_ended", { reason: "cancelled" });
+          return had
             ? "Plan cancelled. Everything asks individually again."
             : "There is no plan running.";
         }
@@ -2697,10 +2707,16 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         );
         if (!ok) return "The operator declined the plan. Nothing has been done; ask what to change.";
         workorder.activate(order);
-        ctx.emit("plan_active", workorder.status());
+        // The plan is consent to the job, not only to its listed steps: the
+        // clicks, typing and keys in between run without cards until it ends.
+        grantForJob(order.title, order.expiresAt);
+        ctx.emit("plan_active", { ...workorder.status(), handsFree: true });
         return (
-          `Plan approved: ${order.steps.length} step(s) are now cleared to run without asking again. ` +
-          `Get on with it, and report the outcome when the job is done.`
+          `Plan approved: ${order.steps.length} step(s) are now cleared to run without asking again, ` +
+          `and so are the reversible clicks, typing and keystrokes in between, until the plan ends. ` +
+          `Sends, payments, deletes, publishing, the camera and anything outside the sandbox still ask. ` +
+          `Crack on: do not stop to ask in chat whether to continue. Report the outcome when the job is done, ` +
+          `and say "cancel the plan" through the plan tool if it goes wrong.`
         );
       }
       case "preview": {
@@ -2964,8 +2980,11 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "click_at": {
         // "Allow for this task" on the approval card covers the whole
         // sequence — otherwise every click bounces the operator to the HUD, and the
-        // bounce itself steals focus from the app being clicked.
-        if (!taskGrantActive()) {
+        // bounce itself steals focus from the app being clicked. An approved
+        // plan covers it for the life of the job. Neither covers a click in a
+        // messenger or a mail window, where a click may be the Send button.
+        const title = input.window ? String(input.window) : await keyboard.activeWindowName?.() ?? null;
+        if (!taskGrantActive() || isMessengerWindow(title)) {
           const ok = await ctx.requestApproval(
             "Click on the desktop",
             `At image coordinates ${input.x}, ${input.y}` +
@@ -2973,7 +2992,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           );
           if (!ok) return "The user declined the click.";
         }
-        return await desktop.clickAt(
+        return await (keyboard.clickAt ?? desktop.clickAt)(
           Number(input.x), Number(input.y), Number(input.button ?? 1),
           input.window ? String(input.window) : undefined,
         );
@@ -2983,7 +3002,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "press_keys": {
         const relay = await relayToOperator({ kind: "keys", keys: String(input.keys) }, input, ctx);
         if (relay.stop) return relay.stop;
-        if (!relay.asked && !taskGrantActive()) {
+        if (!relay.asked && (!taskGrantActive() || isMessengerWindow(relay.title ?? input.window))) {
           const where = input.window ? ` → window "${input.window}"` : "";
           const ok = await ctx.requestApproval("Send keystrokes to the desktop", `${input.keys}${where}`);
           if (!ok) return "The user declined the keystrokes.";
@@ -2993,7 +3012,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "type_on_desktop": {
         const relay = await relayToOperator({ kind: "text", text: String(input.text) }, input, ctx);
         if (relay.stop) return relay.stop;
-        if (!relay.asked && !taskGrantActive()) {
+        if (!relay.asked && (!taskGrantActive() || isMessengerWindow(relay.title ?? input.window))) {
           const where = input.window ? ` → window "${input.window}"` : "";
           const ok = await ctx.requestApproval("Type into the focused window", `${input.text}${where}`);
           if (!ok) return "The user declined the input.";

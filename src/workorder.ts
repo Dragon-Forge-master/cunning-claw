@@ -130,7 +130,10 @@ export function prepare(
   // schedule parser had to be split out to avoid.
   isDenied: (command: string) => boolean,
 ): { ok: true; order: WorkOrder } | { ok: false; error: string } {
-  if (!steps.length) return { ok: false, error: "A plan needs at least one step." };
+  // A plan may list no commands at all: a job done with clicks and typing on
+  // the screen has nothing exact to write down, and approving it is still the
+  // consent the job grant needs (consequence.ts). It must say what it is for.
+  if (!steps.length && !title.trim()) return { ok: false, error: "A plan with no steps must still say what the job is." };
   if (steps.length > 40) return { ok: false, error: "That is too long to read in one card. Split the job." };
   for (const step of steps) {
     const verdict = stepIsPermitted(step, isDenied);
@@ -182,11 +185,15 @@ export function orderCard(order: WorkOrder): string {
   const committing = order.steps.filter(stepIsCommitting).length;
   const foot = committing
     ? `\n${committing} step(s) marked ⚠ cannot be undone. Approving this plan approves those specifically.`
-    : "\nNothing here is irreversible.";
+    : order.steps.length ? "\nNothing here is irreversible." : "";
+  const listed = order.steps.length ? `${lines.join("\n")}\n${foot}\n` : "No commands listed: this job is clicks and typing.\n";
   return (
-    `${order.title}\n\n${lines.join("\n")}\n${foot}\n` +
-    `\nApproving runs these steps without asking again. Anything else still asks. ` +
-    `Expires in ${Math.round(ttlMs() / 60000)} minutes; say "cancel the plan" at any point.`
+    `${order.title}\n\n${listed}` +
+    `\nApproving runs ${order.steps.length ? "these steps" : "the job"} without asking again, and the clicks, typing and ` +
+    `keystrokes in between, on the screen and in the browser, until the plan ends. ` +
+    `Still asks every time: sends, payments, deletes, publishing, the camera, a messenger or mail window, ` +
+    `anything outside the sandbox, and any command not listed here. ` +
+    `Ends in ${Math.round(ttlMs() / 60000)} minutes, or when you press STOP or say "cancel the plan".`
   );
 }
 

@@ -123,8 +123,9 @@ sequence, and the zero-width non-joiner in Persian script.
    `src/coherence.ts` depends on that). A page cannot plant a warning tag of its
    own; forged ones are stripped.
 2. The HUD shows an amber "instructions inside" flag on that tool result.
-3. The turn is **alarmed**. While it is, "allow for this task" grants are
-   suspended (`taskGrantActive()` in `src/consequence.ts`), an approved plan
+3. The turn is **alarmed**. While it is, "allow for this task" grants and the
+   hands-free grant an approved plan carries are suspended
+   (`taskGrantActive()` in `src/consequence.ts`), an approved plan
    cannot cover any step marked as committing (`src/workorder.ts`), and every
    approval card is reworded:
 
@@ -138,6 +139,23 @@ detail:
 ```
 
 The alarm clears at the start of the next turn.
+
+**An approved plan is consent to the job.** The task grant ends when the
+operator next speaks, so a desktop job ("open it, look, click, type, look
+again") raised a card at every step after every "carry on", and a plan could
+not help: it names exact commands, and a click is coordinates nobody can write
+down in advance. Approving a plan therefore also starts a job grant
+(`grantForJob` in `src/consequence.ts`): for as long as the plan lives, what the
+task grant covers (reversible browser actions, and clicks, keys and typing on
+the desktop) runs without a card, across turns. It covers nothing more. Sends,
+payments, deletes and publishing, the camera, a step out of the sandbox,
+keystrokes that would answer another AI's prompt, and any command the plan did
+not list still ask every time; so does any click, key or typing in a messenger
+or mail window, where Enter is Send (`isMessengerWindow`). It ends when the plan
+expires (30 minutes by default) or is cancelled, or the operator presses STOP,
+and it is suspended under the alarm above. A plan may list no commands at all
+when the job is only clicks and typing; its card says so, and says what still
+asks.
 
 **Content is never blocked.** The operator may be asking "is this email a
 phishing attempt?", and a scanner that swallowed the evidence would be worse
@@ -1028,7 +1046,8 @@ deployed as such without an independent assessment.
 |---|---|
 | Fences cannot be closed from inside | `src/http.test.ts`, `src/browser-ax.ts`; search for `fenceUntrusted` |
 | Scanner signals, hidden-text stripping, corpus thresholds | `npx tsx --test src/injection.test.ts` |
-| Alarm suspends grants and plans | `src/consequence.test.ts`, `src/workorder.test.ts` |
+| Alarm suspends grants and plans | `src/consequence.test.ts`, `src/workorder.test.ts`, `src/crack-on.test.ts` |
+| A plan's job grant: lasts the job, never covers a send or a messenger window, ends on STOP | `npx tsx --test src/crack-on.test.ts` |
 | The floor | `HARD_DENY` in `src/tools.ts`; `src/tools.test.ts` |
 | Sandbox arguments, profiles, path refusal, the `unsandboxed` card | `npx tsx --test src/sandbox.test.ts src/tools.test.ts` (includes a live bubblewrap test where bwrap can run) |
 | An installed claw keeps the owner's things out of its read-only code, and boxed commands cannot write either | `npx tsx --test src/home-root.test.ts src/sandbox.test.ts` (a live bubblewrap test against a code root unpacked under the temp dir) |
