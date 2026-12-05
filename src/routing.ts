@@ -26,6 +26,8 @@ export const UNTRUSTED_TOOLS = new Set([
   "check_whatsapp", "read_chat", "draft_chat", "send_chat",
   "http_request", "web_search", "clipboard", "read_file", "landscape",
   "look",
+  // Words OCR'd off another program's window: whoever wrote them on screen.
+  "read_screen",
   // Documents are what strangers send: the invoice, the CV, the attachment.
   "read_document",
   // The site's "ask the forge" wall is a public form: anyone on the internet

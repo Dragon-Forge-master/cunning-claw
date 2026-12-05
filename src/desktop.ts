@@ -206,18 +206,15 @@ async function downscale(raw: string, out: string): Promise<string> {
 }
 
 /**
- * Capture the screen (or one window) and return it as an image content block,
- * so Claude can actually look at it. Downscaled first — a raw 4K frame costs
- * far more tokens than it adds detail.
+ * Capture at full resolution into `raw`. Shared by the screenshot, which then
+ * downscales for the model's eyes, and by read_screen, whose OCR needs every
+ * pixel the screen has.
  */
-export async function screenshot(target: "screen" | "window" = "screen", windowName?: string):
-  Promise<ToolResultContent[]> {
-  if (host() === "other") return [{ type: "text", text: unsupportedDesktop() }];
-
-  fs.mkdirSync(TMP, { recursive: true });
-  const raw = path.join(TMP, "raw.png");
-  const out = path.join(TMP, "shot.png");
-  for (const f of [raw, out]) if (fs.existsSync(f)) fs.unlinkSync(f);
+export async function captureRaw(raw: string, target: "screen" | "window" = "screen", windowName?: string):
+  Promise<{ ok: true } | { ok: false; error: string }> {
+  if (host() === "other") return { ok: false, error: unsupportedDesktop() };
+  fs.mkdirSync(path.dirname(raw), { recursive: true });
+  if (fs.existsSync(raw)) fs.unlinkSync(raw);
 
   if (windowName) {
     // For a window-target shot, focus is required. For a SCREEN shot, a
@@ -245,7 +242,7 @@ export async function screenshot(target: "screen" | "window" = "screen", windowN
     } catch { /* fall through to the shared failure message */ }
   } else if (backend === "darwin") {
     const result = await captureDarwin(raw);
-    if (!result.ok) return [{ type: "text", text: result.error ?? missing("screencapture") }];
+    if (!result.ok) return { ok: false, error: result.error ?? missing("screencapture") };
     captured = true;
   } else {
     captured = await captureLinux(raw, target);
@@ -257,8 +254,26 @@ export async function screenshot(target: "screen" | "window" = "screen", windowN
       : backend === "windows"
         ? "PowerShell's System.Drawing capture failed — check that this session has a desktop to photograph."
         : missing("screencapture");
-    return [{ type: "text", text: `Screen capture failed — no working screenshot tool. ${hint}` }];
+    return { ok: false, error: `Screen capture failed — no working screenshot tool. ${hint}` };
   }
+  return { ok: true };
+}
+
+/**
+ * Capture the screen (or one window) and return it as an image content block,
+ * so Claude can actually look at it. Downscaled first — a raw 4K frame costs
+ * far more tokens than it adds detail.
+ */
+export async function screenshot(target: "screen" | "window" = "screen", windowName?: string):
+  Promise<ToolResultContent[]> {
+  if (host() === "other") return [{ type: "text", text: unsupportedDesktop() }];
+
+  fs.mkdirSync(TMP, { recursive: true });
+  const raw = path.join(TMP, "raw.png");
+  const out = path.join(TMP, "shot.png");
+  if (fs.existsSync(out)) fs.unlinkSync(out);
+  const cap = await captureRaw(raw, target, windowName);
+  if (!cap.ok) return [{ type: "text", text: cap.error }];
 
   const final = await downscale(raw, out);
 
@@ -622,6 +637,42 @@ export async function typeOnDesktop(text: string, window?: string): Promise<stri
   if (!(await hasBin("xdotool"))) return missing("xdotool");
   await execFileAsync("xdotool", ["type", "--clearmodifiers", "--delay", "12", text], { timeout: 30000 });
   return `Typed ${text.length} characters${await landedIn()}`;
+}
+
+/**
+ * Scroll the focused window (or the named one) by about a screenful, for
+ * read_screen. On X11 it is the mouse wheel over the window's centre, which
+ * scrolls the conversation in a chat app where Page Up would only move the
+ * caret in the box you type in; on macOS it is Page Up or Page Down. A wheel
+ * turn changes nothing in the app, so it needs no card. False where it cannot
+ * be done, so the caller reads one view and says so.
+ */
+export async function scrollWindow(direction: "up" | "down", window?: string): Promise<boolean> {
+  if (host() === "other" || host() === "win32") return false;
+  const aim = await aimWindow(window);
+  if (aim.error) return false;
+  if (host() === "darwin") {
+    try {
+      await runOsa(`tell application "System Events" to key code ${direction === "up" ? 116 : 121}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (!(await hasBin("xdotool"))) return false;
+  try {
+    const { stdout } = await execFileAsync("xdotool", ["getactivewindow", "getwindowgeometry", "--shell"], { timeout: 5000 });
+    const g = Object.fromEntries(stdout.trim().split("\n").map((l) => l.split("=")).map(([k, v]) => [k, Number(v)]));
+    if (![g.X, g.Y, g.WIDTH, g.HEIGHT].every(Number.isFinite)) return false;
+    const x = Math.round(g.X + g.WIDTH / 2);
+    const y = Math.round(g.Y + g.HEIGHT / 2);
+    // Ten notches is a little under a screenful in most toolkits, so
+    // consecutive views overlap and can be joined.
+    await execFileAsync("xdotool", ["mousemove", String(x), String(y), "click", "--repeat", "10", "--delay", "15", direction === "up" ? "4" : "5"], { timeout: 10000 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
