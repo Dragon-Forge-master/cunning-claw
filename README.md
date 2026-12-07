@@ -383,14 +383,16 @@ instructions. HA administration, shell commands and alarm codes are never passed
 
 **Live events.** `homeAssistant.watch` (empty by default) lists entities to hear
 over HA's WebSocket — a doorbell press, motion, a door opening, someone arriving
-or leaving — with `notify` (phone, hud or both), an optional `snapshot` camera,
+or leaving, and what Frigate detects: a person or a car in a zone, a number plate
+read (the household's own named in `homeAssistant.plates.known`, anyone else's
+not kept) — with `notify` (phone, hud or both), an optional `snapshot` camera,
 `quiet` hours and a per-entity `debounceMinutes`. Events go to the HUD and to
 Telegram/Discord DMs; ntfy gets text only, never a picture. An event is told,
 never acted on. Each one is a line in `Visitor log.md` on the Desk; stills stay
 in `data/visitors/` on this machine, and both are deleted after
 `visitorRetentionDays` (30).
 
-**No face recognition.** A visitor is a time, an optional local still and — only
+**No face recognition.** Frigate's face sensors are refused by name. A visitor is a time, an optional local still and — only
 with `describeVisitors: true` — one generic caption ("one person holding a
 parcel"). Nobody is identified: a doorbell camera sees the street, the ICO's
 guidance puts that recording under UK GDPR, and recognising a face is biometric

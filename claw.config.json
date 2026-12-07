@@ -133,7 +133,11 @@
     "debounceMinutes": 5,
     "visitorRetentionDays": 30,
     "describeVisitors": false,
-    "visionBrain": ""
+    "visionBrain": "",
+    "plates": {
+      "known": {},
+      "keepUnknown": false
+    }
   },
   "eyes": {
     "enabled": true,

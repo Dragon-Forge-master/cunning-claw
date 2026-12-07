@@ -82,8 +82,12 @@ export const CONFIG_FILE = process.env.CLAW_CONFIG
 export interface HomeWatchRule {
   /** An entity id, or a prefix ending in * — "event.front_door_ding", "person.*". */
   entity: string;
-  /** Which change counts. Omitted: whatever that kind of entity does (see home-events.ts). */
-  on?: "pressed" | "motion" | "opened" | "arrived" | "left";
+  /**
+   * Which change counts. Omitted: whatever that kind of entity does (see
+   * home-events.ts). "seen" is a Frigate object sensor turning on (a person or
+   * a car in a camera's view or a zone); "plate" is a Frigate plate read.
+   */
+  on?: "pressed" | "motion" | "opened" | "arrived" | "left" | "seen" | "plate";
   /** Where the alert goes. Default "both". The visitor log is written either way. */
   notify?: "phone" | "hud" | "both";
   /** A camera.* entity to take one still from when this fires. */
@@ -170,6 +174,14 @@ export interface ClawConfig {
     visitorRetentionDays?: number;
     /** Ask a vision brain for a one-line generic caption of a snapshot. Off unless true. */
     describeVisitors?: boolean;
+    /**
+     * Number plates read by Frigate (src/home-events.ts plateHeadline). `known`
+     * maps the household's own plates to a name ("AB12CDE": "the van"), so an
+     * arrival reads "the van arrived". A plate not on the list is a stranger's
+     * personal data: it is said as "a vehicle we don't know" and not written
+     * down, unless keepUnknown is true. Faces are not offered at all.
+     */
+    plates?: { known?: Record<string, string>; keepUnknown?: boolean };
     /** Brain id for that caption; defaults to the first trusted brain, then the default. */
     visionBrain?: string;
   };
