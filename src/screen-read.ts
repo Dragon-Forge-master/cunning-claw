@@ -177,11 +177,15 @@ export function mergeFrames(frames: string[][]): string {
   return out.join("\n");
 }
 
-/** Nearly every line of `frame` is already in `out`: no more than a fifth of it is new. */
+/**
+ * Nearly every line of `frame` is already in `out`: no more than a fifth of
+ * it is new, or a single line in a panel so small (an icon strip: "33", "he")
+ * that one misread is half of it.
+ */
 function mostlySeen(out: string[], frame: string[]): boolean {
   const have = new Set(out.map(key));
   const fresh = frame.filter((l) => !have.has(key(l))).length;
-  return fresh <= frame.length * 0.2;
+  return fresh <= Math.max(1, frame.length * 0.2) && fresh < frame.length;
 }
 
 /**
@@ -422,7 +426,12 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
     looks++;
     for (const c of cols) {
       const width = c.right - c.left;
-      const home = panels.find((p) => Math.min(p.right, c.right) - Math.max(p.left, c.left) > 0.5 * Math.min(p.right - p.left, width));
+      // The same panel overlaps itself by most of the WIDER of the two. Most
+      // of the narrower was the old test, and the Claude app's thin icon strip
+      // (a badge, "33") sits wholly inside the sidebar's span, so the strip
+      // and the sidebar took turns as one panel and nothing joined (read on
+      // the operator's screen, 7 Dec).
+      const home = panels.find((p) => Math.min(p.right, c.right) - Math.max(p.left, c.left) > 0.5 * Math.max(p.right - p.left, width));
       if (home) home.frames.push(c.lines);
       else panels.push({ left: c.left, right: c.right, frames: [c.lines] });
     }

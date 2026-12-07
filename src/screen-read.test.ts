@@ -250,3 +250,32 @@ test("a fixed header and footer are taken out of a panel that scrolled, and a st
   const still = [["Pinned", "Code review", "Badge"], ["Pinned", "Code review"], ["Pinned", "code review", "Badge"]];
   assert.deepEqual(stripFixed(still), still);
 });
+
+test("a thin icon strip beside the sidebar stays its own panel, so neither repeats", async () => {
+  // The Claude app's strip of icons and badges sits inside the sidebar's span.
+  // Matched by most of the narrower panel, the two took turns as one panel.
+  let look = 0;
+  const sidebar = ["Pinned conversations", "Sniper game with ballistics", "Estimating app planning", "Explain this codebase"];
+  const chat = REPLY;
+  let top = chat.length - 12;
+  const r = await readScreen({ scroll: "up", maxFrames: 20 }, {
+    capture: async () => ({ path: "x.png" }),
+    ocr: async () => {
+      look++;
+      return {
+        ok: true, text: "",
+        columns: [
+          { left: 20, right: 70, lines: look % 2 ? ["he", "33"] : ["fo see", "33"] },
+          { left: 10, right: 260, lines: sidebar },
+          { left: 300, right: 900, lines: chat.slice(top, top + 12) },
+        ],
+      };
+    },
+    scroll: async () => { top = Math.max(0, top - 6); return true; },
+    activeTitle: async () => "Claude", settle: async () => {},
+  });
+  assert.equal(r.stopped, "end reached");
+  assert.equal((r.text.match(/Sniper game/g) ?? []).length, 1, "the sidebar once");
+  assert.doesNotMatch(r.text, /some lines may be missing/, "no panel took turns with another");
+  assert.ok(chat.every((l) => r.text.includes(l)), "the whole chat");
+});
