@@ -297,3 +297,21 @@ test("two views that overlap join across a stray line inside the overlap and a m
 test("a join across strays still needs real lines in common", () => {
   assert.equal(seam(["one line of the reply here", "Medium Auto"], ["a different line entirely", "and another one"]), null);
 });
+
+test("a list read with its numbers in one view and without them in the next still joins", () => {
+  // The operator's screen, 8 Dec: "Make the Twilio account." in one view,
+  // "1. Make the Twilio account." in the next, and the last line cut off.
+  const first = [
+    "My recommendation: Twilio for the receptionist demo on", "CJVS first. When you're at the laptop:",
+    "Make the Twilio account.", "Submit the verification with the bodyshop address", "and a utility bill.",
+    "Buy one 029 number.", "Tell me when it's appro é", "[Type /for commands", "Opus 5.5 Medium Auto",
+  ];
+  const second = [
+    "CJVS first. When you're at the laptop:", "1. Make the Twilio account.", "2. Submit the verification with the bodyshop address",
+    "and a utility bill.", "3. Buy one 029 number.", "4. Tell me when it's approved.", "I'll build the receptionist on Cloudflare next to Estimatic.",
+  ];
+  const merged = mergeFrames([first, second]);
+  assert.doesNotMatch(merged, /may be missing/);
+  assert.equal((merged.match(/CJVS first/g) ?? []).length, 1);
+  assert.match(merged, /I'll build the receptionist/);
+});

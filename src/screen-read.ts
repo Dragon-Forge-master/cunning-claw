@@ -158,7 +158,8 @@ export function seam(prev: string[], next: string[]): { dropPrev: number; skipNe
  * line near the end of what has been read, and walk forward from there in
  * step, stepping over up to four stray lines on either side. The join counts
  * if the walk reaches within four lines of the end (what is left is the
- * message box, junk to drop) and at least three lines matched exactly. Of
+ * message box, junk to drop), at least two lines matched exactly and at
+ * least four matched in all. Of
  * those, the one with the most exact lines wins, as in bestOverlap.
  */
 function seamAcrossStrays(prev: string[], next: string[]): { dropPrev: number; skipNext: number } | null {
@@ -167,17 +168,20 @@ function seamAcrossStrays(prev: string[], next: string[]): { dropPrev: number; s
   for (let j = 0; j < Math.min(8, next.length); j++) {
     for (let i = Math.max(0, prev.length - 60); i < prev.length; i++) {
       if (key(prev[i]) !== key(next[j])) continue;
-      let p = i, q = j, exact = 0, strays = 0;
+      let p = i, q = j, exact = 0, close = 0, strays = 0;
       while (p < prev.length && q < next.length) {
         if (key(prev[p]) === key(next[q])) { exact++; p++; q++; continue; }
-        if (same(prev[p], next[q])) { p++; q++; continue; }
+        if (same(prev[p], next[q])) { close++; p++; q++; continue; }
         if (strays >= 4) break;
         if (same(prev[p + 1], next[q])) { p++; strays++; continue; }
         if (same(prev[p], next[q + 1])) { q++; strays++; continue; }
         if (same(prev[p + 1], next[q + 1])) { p++; q++; strays++; continue; }
         break;
       }
-      if (prev.length - p > 4 || exact < 3) continue;
+      // Three exact lines, or two exact and two more a letter or a list
+      // number apart: one view read "Make the Twilio account." and the next
+      // "1. Make the Twilio account." (the operator's screen, 8 Dec).
+      if (prev.length - p > 4 || exact < 2 || exact + close < 4) continue;
       if (!best || exact > best.exact) best = { dropPrev: prev.length - p, skipNext: q, exact };
     }
   }
