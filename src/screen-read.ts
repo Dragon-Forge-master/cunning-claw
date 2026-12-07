@@ -143,6 +143,44 @@ export function seam(prev: string[], next: string[]): { dropPrev: number; skipNe
       }
     }
   }
+  return best ? { dropPrev: best.dropPrev, skipNext: best.skipNext } : seamAcrossStrays(prev, next);
+}
+
+/**
+ * The join when a stray line sits inside the overlap. Read on the operator's
+ * screen, 7 Dec 2026: two views of the Claude app overlapped by twenty lines,
+ * and did not join, because a line from the side panel had landed inside one
+ * ("cunningclaw.com / cunningclaw-business.mp4") and the message box at the
+ * bottom read a little differently each time ("check it" / "+ deployed,
+ * check it"). An unbroken run of matching lines is too much to ask of OCR.
+ *
+ * So: find a line of the next view's first few that is, word for word, a
+ * line near the end of what has been read, and walk forward from there in
+ * step, stepping over up to four stray lines on either side. The join counts
+ * if the walk reaches within four lines of the end (what is left is the
+ * message box, junk to drop) and at least three lines matched exactly. Of
+ * those, the one with the most exact lines wins, as in bestOverlap.
+ */
+function seamAcrossStrays(prev: string[], next: string[]): { dropPrev: number; skipNext: number } | null {
+  const same = (a: string | undefined, b: string | undefined) => a !== undefined && b !== undefined && sameLine(a, b);
+  let best: { dropPrev: number; skipNext: number; exact: number } | null = null;
+  for (let j = 0; j < Math.min(8, next.length); j++) {
+    for (let i = Math.max(0, prev.length - 60); i < prev.length; i++) {
+      if (key(prev[i]) !== key(next[j])) continue;
+      let p = i, q = j, exact = 0, strays = 0;
+      while (p < prev.length && q < next.length) {
+        if (key(prev[p]) === key(next[q])) { exact++; p++; q++; continue; }
+        if (same(prev[p], next[q])) { p++; q++; continue; }
+        if (strays >= 4) break;
+        if (same(prev[p + 1], next[q])) { p++; strays++; continue; }
+        if (same(prev[p], next[q + 1])) { q++; strays++; continue; }
+        if (same(prev[p + 1], next[q + 1])) { p++; q++; strays++; continue; }
+        break;
+      }
+      if (prev.length - p > 4 || exact < 3) continue;
+      if (!best || exact > best.exact) best = { dropPrev: prev.length - p, skipNext: q, exact };
+    }
+  }
   return best ? { dropPrev: best.dropPrev, skipNext: best.skipNext } : null;
 }
 

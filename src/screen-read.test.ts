@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { columnsFromTsv, frameLines, mergeFrames, overlap, readScreen, readScreenHeader, sameLine, stripFixed, type ScreenReadDeps } from "./screen-read.js";
+import { columnsFromTsv, frameLines, mergeFrames, overlap, seam, readScreen, readScreenHeader, sameLine, stripFixed, type ScreenReadDeps } from "./screen-read.js";
 import { executeTool, setScreenReaderForTests, type ToolContext } from "./tools.js";
 import { isUntrustedToolName } from "./routing.js";
 
@@ -278,4 +278,22 @@ test("a thin icon strip beside the sidebar stays its own panel, so neither repea
   assert.equal((r.text.match(/Sniper game/g) ?? []).length, 1, "the sidebar once");
   assert.doesNotMatch(r.text, /some lines may be missing/, "no panel took turns with another");
   assert.ok(chat.every((l) => r.text.includes(l)), "the whole chat");
+});
+
+test("two views that overlap join across a stray line inside the overlap and a message box that reads differently", () => {
+  // The operator's screen, 7 Dec: a side panel's line landed inside the chat,
+  // and the message box read "check it" one time and "+ deployed, check it"
+  // the next, so twenty shared lines did not join.
+  const chat = REPLY.slice(0, 20);
+  const first = ["AQ CD", ...chat.slice(0, 12), "check it", "Medium Auto"];
+  const second = ["Cunning Claw repo access", ...chat.slice(6, 9), "cunningclaw.com / cunningclaw-business.mp4", ...chat.slice(9, 20), "+ deployed, check it", "Opus 5.5 Medium Auto"];
+  const merged = mergeFrames([first, second]).split("\n");
+  assert.ok(!merged.some((l) => /may be missing/.test(l)), "they join");
+  const body = merged.filter((l) => chat.includes(l));
+  assert.deepEqual(body, chat, "every chat line once, in order");
+  assert.equal(merged.filter((l) => /check it/.test(l)).length, 1, "the first view's message box is dropped at the join");
+});
+
+test("a join across strays still needs real lines in common", () => {
+  assert.equal(seam(["one line of the reply here", "Medium Auto"], ["a different line entirely", "and another one"]), null);
 });
