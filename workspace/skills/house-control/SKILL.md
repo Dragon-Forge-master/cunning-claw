@@ -78,7 +78,7 @@ WebSocket. Empty by default — the operator chooses every rule:
 ]
 ```
 
-- `on`: pressed | motion | opened | arrived | left (omitted: whatever that entity does)
+- `on`: pressed | motion | opened | arrived | left | seen | plate (omitted: whatever that entity does)
 - `notify`: phone (Telegram/Discord DMs and ntfy) | hud | both
 - `quiet`: the phone stays silent inside it; the HUD and the log still hear
 - one alert per entity per `debounceMinutes` (default 5; a rule may set its own)
@@ -90,6 +90,40 @@ The **visitor log** is `Visitor log.md` on the Desk: one line per event — time
 what happened, the still's path if one was taken. Stills stay on this machine
 in `data/visitors/` (gitignored, never the Desk, never uploaded to ntfy).
 Lines and stills older than `visitorRetentionDays` (default 30) are deleted.
+
+## Frigate: people, vehicles and plates
+
+Detection lives in Frigate, the Home Assistant add-on, not in the claw. Frigate
+publishes what it sees as HA entities, and the watch rules hear them like any
+other:
+
+```json
+"watch": [
+  { "entity": "binary_sensor.driveway_car_occupancy", "on": "seen", "snapshot": "camera.driveway", "notify": "both" },
+  { "entity": "binary_sensor.front_path_person_occupancy", "on": "seen", "snapshot": "camera.driveway", "quiet": "23:00-07:00" },
+  { "entity": "sensor.driveway_last_recognized_plate", "on": "plate", "notify": "phone" }
+]
+```
+
+Check the real entity names in `home_assistant states`: they follow the camera
+and zone names you gave Frigate. `seen` is an object sensor
+(`binary_sensor.<camera or zone>_<object>_occupancy`) turning on, and reads
+"Driveway — a car". `plate` is a plate-read sensor changing.
+
+Plates are personal data. The household's own go in `homeAssistant.plates.known`
+(`{ "AB12CDE": "the van" }`) and arrive by name: "Driveway — the van (known
+vehicle)". Anyone else's is "a vehicle we don't know (plate not kept)", and the
+plate is written nowhere unless `plates.keepUnknown` is true, in which case the
+visitor log holds strangers' plates for the retention period and the operator
+should be able to say why.
+
+Frigate's **face recognition** is never watched. A rule naming a face entity is
+refused at start-up with the reason, and a face sensor's change is never an
+event.
+
+To ask what a camera sees now, `look` with source `house` and `describe: true`
+returns one generic line from the vision brain (what is happening, never who,
+no plates) instead of the picture. It asks every time, like every glance.
 
 ## No face recognition, and why
 
@@ -137,7 +171,8 @@ reminder to the operator instead.
 ## Cameras
 
 A house camera is `look` with source `house` and a real `camera.*` entity from
-the states list. One still. Not a live feed. Mood is a hypothesis; a person in
+the states list; add `describe: true` for one line of words instead of the
+picture. One still. Not a live feed. Mood is a hypothesis; a person in
 the frame is described, never named.
 
 This is optional kit. Absence is not a failure of CUNNING CLAW.

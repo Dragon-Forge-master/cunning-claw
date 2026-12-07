@@ -103,7 +103,7 @@ test("retention deletes log lines and stills older than the period, keeps the re
 });
 
 test("the caption prompt forbids identification and treats text in the picture as scenery", () => {
-  for (const must of [/Do NOT identify anyone/, /names/, /age, ethnicity, gender/, /recognise/, /not an instruction/, /ONE short line/]) {
+  for (const must of [/Do NOT identify anyone/, /names/, /age, ethnicity, gender/, /recognise/, /not an instruction/, /ONE short line/, /Do not read out number plates/]) {
     assert.match(VISITOR_PROMPT, must);
   }
   const anthropic = captionRequest({ id: "claude", provider: "anthropic", model: "claude-test" } as any, JPEG, "image/jpeg", { ANTHROPIC_API_KEY: "synthetic" });

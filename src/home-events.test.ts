@@ -8,6 +8,9 @@ import {
   HaLink,
   HomeWatch,
   homeDoctorRows,
+  headline,
+  isFaceEntity,
+  plateHeadline,
   inQuiet,
   matchRule,
   parseQuiet,
@@ -273,7 +276,7 @@ test("rules: prefixes, the on filter, bad rules reported by name, quiet hours ac
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
 
-function watcher(rules: ReturnType<typeof parseRules>["rules"], opts: { describe?: boolean; still?: "ok" | "fail" } = {}) {
+function watcher(rules: ReturnType<typeof parseRules>["rules"], opts: { describe?: boolean; still?: "ok" | "fail"; plates?: WatchDeps["plates"] } = {}) {
   let clock = new Date(2026, 10, 20, 14, 32, 1);
   const hud: { event: string; data: any }[] = [];
   const phone: string[] = [];
@@ -296,6 +299,7 @@ function watcher(rules: ReturnType<typeof parseRules>["rules"], opts: { describe
     saveStill: (_b, _m, at, id) => `visitors/2026-11-20/${String(at.getHours()).padStart(2, "0")}3201-${id.replace(".", "_")}.jpg`,
     log: (e) => logged.push(e),
     warn: () => {},
+    plates: opts.plates,
   };
   const w = new HomeWatch(rules, deps);
   return {
@@ -445,4 +449,61 @@ test("doctor: the watcher row counts rules, names ignored ones, and warns when s
   const local = await homeDoctorRows({ ...HA_ON, watch: [{ entity: "event.x" }], describeVisitors: true }, { HA_TOKEN: TOKEN }, fine, { id: "llava", local: true });
   assert.equal(local[1].status, "ok");
   assert.match(local[1].text, /via brain llava \(local\)/);
+});
+
+// ── Frigate: what it saw, plates, and never faces ──────────────────────────
+//
+// Asked for on 7 Dec 2026: act on what a camera sees through Frigate (the HA
+// add-on that detects), not "motion detected". Frigate publishes its findings
+// as HA entities, so these are watch rules like any other.
+
+test("a Frigate object sensor turning on is 'seen', and says what and where", () => {
+  const car = change("binary_sensor.driveway_car_occupancy", "off", "on", { device_class: "occupancy", friendly_name: "Driveway Car occupancy" });
+  assert.equal(eventKind(car), "seen", "not 'motion': Frigate says what it saw");
+  assert.equal(headline(car, "seen"), "Driveway — a car");
+  assert.equal(headline(change("binary_sensor.front_path_person_occupancy", "off", "on"), "seen"), "Front path — a person");
+  assert.equal(eventKind(change("binary_sensor.driveway_car_occupancy", "on", "off")), null, "the car leaving the frame is not an arrival");
+  assert.equal(eventKind(change("binary_sensor.hall_motion", "off", "on", { device_class: "motion" })), "motion", "an ordinary motion sensor is unchanged");
+});
+
+test("a plate read is an event; going back to None is not", () => {
+  assert.equal(eventKind(change("sensor.driveway_last_recognized_plate", "None", "AB12CDE")), "plate");
+  assert.equal(eventKind(change("sensor.driveway_last_recognized_plate", "AB12CDE", "None")), null);
+  assert.equal(eventKind(change("sensor.lounge_temperature", "19.5", "20")), null, "other sensors are not events");
+});
+
+test("the household's plates arrive by name; a stranger's plate is not written down", () => {
+  const plates = { known: { "ab12 cde": "the van" } };
+  assert.equal(plateHeadline("Driveway", "AB12CDE", plates), "Driveway — the van (known vehicle)");
+  const stranger = plateHeadline("Driveway", "XY99ZZZ", plates);
+  assert.equal(stranger, "Driveway — a vehicle we don't know (plate not kept)");
+  assert.doesNotMatch(stranger, /XY99/);
+  assert.equal(plateHeadline("Driveway", "XY99ZZZ", { keepUnknown: true }), "Driveway — a vehicle we don't know, plate XY99ZZZ", "only when the operator chose to keep them");
+  assert.equal(plateHeadline("Driveway", "Chris van", {}), "Driveway — Chris van", "a name Frigate's own known_plates gave is shown as that name");
+});
+
+test("a stranger's plate reaches neither the log, the HUD nor the phone", async () => {
+  const { rules } = parseRules([{ entity: "sensor.driveway_last_recognized_plate", on: "plate" }]);
+  const h = watcher(rules, { plates: { known: { AB12CDE: "the van" } } });
+  await h.w.handle(change("sensor.driveway_last_recognized_plate", "None", "XY99ZZZ", { friendly_name: "Driveway" }));
+  const everything = JSON.stringify([h.logged, h.hud, h.phone, h.pushed]);
+  assert.doesNotMatch(everything, /XY99/);
+  assert.match(String(h.logged[0]?.what), /a vehicle we don't know/);
+  h.advance(10);
+  await h.w.handle(change("sensor.driveway_last_recognized_plate", "None", "AB12CDE", { friendly_name: "Driveway" }));
+  assert.match(String(h.logged[1]?.what), /the van \(known vehicle\)/);
+});
+
+test("face recognition is never watched: a rule naming it is refused, and its changes are not events", () => {
+  for (const id of ["sensor.front_door_last_recognized_face", "sensor.driveway_face", "event.frigate_face_recognition"]) {
+    assert.equal(isFaceEntity(id), true, id);
+  }
+  assert.equal(isFaceEntity("binary_sensor.front_path_person_occupancy"), false);
+  assert.equal(isFaceEntity("sensor.surface_temperature"), false, "a word that merely contains 'face' is not a face sensor");
+  const { rules, ignored } = parseRules([{ entity: "sensor.front_door_last_recognized_face" }, { entity: "binary_sensor.driveway_car_occupancy" }]);
+  assert.equal(rules.length, 1);
+  assert.match(ignored.join(" "), /face recognition is never watched/);
+  assert.equal(eventKind(change("sensor.front_door_last_recognized_face", "None", "Chris")), null);
+  assert.equal(matchRule([{ entity: "sensor.*", on: null, notify: "both", snapshot: null, quiet: null, debounceMs: 0 }], change("sensor.front_door_last_recognized_face", "None", "Chris")), null,
+    "not even through a wildcard");
 });

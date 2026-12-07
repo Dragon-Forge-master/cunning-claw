@@ -32,6 +32,7 @@ import * as remote from "./remote.js";
 import { phoneNotifyTool } from "./ntfy.js";
 import * as sandbox from "./sandbox.js";
 import { docSettings, readDocument } from "./documents.js";
+import { visionDestination } from "./home-vision.js";
 import { readScreen, readScreenHeader, MAX_FRAMES, type ScreenReadDeps, type ScrollDirection } from "./screen-read.js";
 import { fenceUntrusted } from "./browser-ax.js";
 import { connectorGuide } from "./connector-guide.js";
@@ -1189,6 +1190,7 @@ export const toolDefinitions: Anthropic.Tool[] = [
     description:
       "Glance once: the desk webcam (default) or a named Home Assistant camera. " +
       "Use when the operator asks how the room is, how they look, or to have a look. " +
+      "For a house camera, describe: true returns one generic line (what is happening, never who) instead of the picture. " +
       "One still, then stop, and it ALWAYS asks the operator first — every glance, no task grant. Mood is a hypothesis — never act on it without asking. " +
       "Not a live stream. Not a heartbeat. take_screenshot is for the screen, not the room.",
     input_schema: {
@@ -1203,6 +1205,7 @@ export const toolDefinitions: Anthropic.Tool[] = [
           type: "string",
           description: "Required for source house. A camera entity such as camera.front_door — never a URL.",
         },
+        describe: { type: "boolean", description: "House only: a one-line description from the vision brain, not the image" },
       },
       additionalProperties: false,
     },
@@ -3037,14 +3040,21 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         // a webcam shows the room, and people in it who consented to nothing.
         // One ask per glance, every time — deliberately ignoring
         // taskGrantActive(), and cheap because glances are rare by doctrine.
+        // The card says where the picture goes. It used to say "The image
+        // stays on this machine", and it did not: a glance is put to the brain
+        // running the conversation, which is a cloud service for most people.
         const what = source === "house"
           ? `the house camera ${input.entityId ?? "(unnamed)"}`
           : "the desk webcam";
+        const describing = source === "house" && input.describe === true;
         const ok = await ctx.requestApproval(
-          "Glance through the camera",
-          `One still from ${what}. The image stays on this machine.`,
+          describing ? "Describe what a house camera sees" : "Glance through the camera",
+          describing
+            ? `One still from ${what}, sent to ${visionDestination()}. Only a one-line description comes back; the still is not saved.`
+            : `One still from ${what}, shown to the brain running this conversation (a cloud service unless that brain runs on this machine). It is not saved.`,
         );
         if (!ok) return "The user declined the glance.";
+        if (describing) return await eyes.describeHouse(input.entityId ? String(input.entityId) : undefined);
         return await eyes.look(source, input.entityId ? String(input.entityId) : undefined);
       }
       case "click_at": {

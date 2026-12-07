@@ -216,8 +216,26 @@ export class HaLink {
 
 // ── What a change means ────────────────────────────────────────────────────
 
-export type EventKind = "pressed" | "motion" | "opened" | "arrived" | "left";
-const KINDS: EventKind[] = ["pressed", "motion", "opened", "arrived", "left"];
+export type EventKind = "pressed" | "motion" | "opened" | "arrived" | "left" | "seen" | "plate";
+const KINDS: EventKind[] = ["pressed", "motion", "opened", "arrived", "left", "seen", "plate"];
+
+/**
+ * Frigate (the Home Assistant add-on that does the detecting) names its object
+ * sensors binary_sensor.<camera or zone>_<object>_occupancy. Those are what it
+ * saw, not merely that something moved, so they are their own kind.
+ */
+const FRIGATE_OBJECT = /^binary_sensor\.([a-z0-9_]+?)_(person|car|motorcycle|bicycle|bus|truck|van|dog|cat|bird|horse|package|license_plate)_occupancy$/;
+
+/**
+ * Anything about faces. Frigate 0.16 can recognise faces and publish the
+ * name; this claw never watches, logs or repeats that, whatever a rule says.
+ * Recognising a person from their face is biometric identification
+ * (special-category data, UK GDPR Article 9), a doorbell camera sees people
+ * who agreed to nothing, and a household has no lawful basis to build it.
+ */
+export function isFaceEntity(entityId: string): boolean {
+  return /(^|[._])(face|faces|recogni[sz]ed_face|face_recognition)([._]|$)/.test(String(entityId ?? "").toLowerCase());
+}
 
 const GONE = new Set(["unavailable", "unknown", ""]);
 const MOTION_CLASSES = new Set(["motion", "occupancy", "presence"]);
@@ -237,7 +255,18 @@ export function eventKind(change: StateChange): EventKind | null {
   const after = change?.new_state?.state;
   if (after === undefined || GONE.has(after)) return null;
   if (before === after) return null;
+  if (isFaceEntity(id)) return null;
   const attrs = change.new_state?.attributes ?? {};
+
+  if (domain === "binary_sensor" && FRIGATE_OBJECT.test(id)) {
+    return before === "off" && after === "on" ? "seen" : null;
+  }
+  if (domain === "sensor") {
+    // A Frigate plate read: the sensor's state becomes the plate (or the name
+    // Frigate's own known_plates gave it). Back to "None" is not an arrival.
+    if (!/plate/.test(id) || /^(none|null|)$/i.test(after.trim())) return null;
+    return "plate";
+  }
 
   if (domain === "event") {
     // An event entity's state is the time of its last event. From
@@ -310,6 +339,7 @@ export function parseRules(raw: HomeWatchRule[] | undefined, debounceMinutes = D
   for (const r of Array.isArray(raw) ? raw : []) {
     const entity = String(r?.entity ?? "").trim().toLowerCase();
     if (!/^[a-z_]+\.([a-z0-9_]+|[a-z0-9_]*\*)$/.test(entity)) { ignored.push(`${entity || "(no entity)"}: not an entity id or prefix*`); continue; }
+    if (isFaceEntity(entity)) { ignored.push(`${entity}: face recognition is never watched — events, never faces`); continue; }
     if (r.on !== undefined && !KINDS.includes(r.on)) { ignored.push(`${entity}: on must be one of ${KINDS.join(", ")}`); continue; }
     if (r.notify !== undefined && !["phone", "hud", "both"].includes(r.notify)) { ignored.push(`${entity}: notify must be phone, hud or both`); continue; }
     const snapshot = r.snapshot ? String(r.snapshot).trim().toLowerCase() : null;
@@ -347,11 +377,54 @@ const SAYS: Record<EventKind, string> = {
   opened: "opened",
   arrived: "arrived home",
   left: "left home",
+  seen: "seen",
+  plate: "vehicle",
 };
 
+export interface PlateSettings { known?: Record<string, string>; keepUnknown?: boolean }
+
+/** "ab12 cde" → "AB12CDE": how a plate is compared, never how it is shown. */
+export function normalisePlate(raw: string): string {
+  return String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** Looks like a plate: letters and digits, both, two to eight of them. */
+function plateShaped(raw: string): boolean {
+  const p = normalisePlate(raw);
+  return p.length >= 2 && p.length <= 8 && /[A-Z]/.test(p) && /\d/.test(p) && !/\s{2,}/.test(raw);
+}
+
+/**
+ * What a plate read says, and whether the plate itself is written down.
+ *
+ * A plate is personal data once it can be tied to a person, and a camera on a
+ * driveway reads the neighbours', the postman's and the delivery driver's.
+ * The household's own plates, named in plates.known, are theirs to log by
+ * name. Anyone else's is said as "a vehicle we don't know" and the plate is
+ * not kept, unless the operator set keepUnknown: the log is then holding
+ * strangers' plates for the retention period, which they have chosen to do.
+ * A read Frigate itself has already turned into a name (its own
+ * known_plates) is not plate-shaped and is shown as that name.
+ */
+export function plateHeadline(name: string, read: string, plates: PlateSettings = {}): string {
+  const known = Object.entries(plates.known ?? {}).find(([p]) => normalisePlate(p) === normalisePlate(read));
+  if (known) return `${name} — ${cleanLabel(known[1], 40) || "a known vehicle"} (known vehicle)`;
+  if (!plateShaped(read)) return `${name} — ${cleanLabel(read, 40) || "a vehicle"}`;
+  return plates.keepUnknown === true
+    ? `${name} — a vehicle we don't know, plate ${normalisePlate(read)}`
+    : `${name} — a vehicle we don't know (plate not kept)`;
+}
+
 /** "Front door — doorbell pressed". Built from our words and HA's name for the thing. */
-export function headline(change: StateChange, kind: EventKind): string {
+export function headline(change: StateChange, kind: EventKind, plates: PlateSettings = {}): string {
   const name = cleanLabel(String(change.new_state?.attributes?.friendly_name ?? "")) || change.entity_id;
+  if (kind === "plate") return plateHeadline(name, String(change.new_state?.state ?? ""), plates);
+  if (kind === "seen") {
+    const m = FRIGATE_OBJECT.exec(change.entity_id);
+    const where = m ? cleanLabel(m[1].replace(/_/g, " "), 40) : name;
+    const what = m ? m[2].replace(/_/g, " ") : "something";
+    return `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} — ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}`;
+  }
   return `${name} — ${SAYS[kind]}`;
 }
 
@@ -375,6 +448,8 @@ export interface WatchDeps {
   saveStill(bytes: Buffer, mediaType: "image/jpeg" | "image/png", at: Date, entityId: string): string;
   log(entry: { at: Date; what: string; snapshot?: string; caption?: string }): void;
   warn(line: string): void;
+  /** How plate reads are said (config.homeAssistant.plates). */
+  plates?: PlateSettings;
 }
 
 export interface HomeEvent {
@@ -405,7 +480,7 @@ export class HomeWatch {
     if (prev !== undefined && at.getTime() - prev < rule.debounceMs) return null;
     this.last.set(change.entity_id, at.getTime());
 
-    const what = headline(change, kind);
+    const what = headline(change, kind, this.deps.plates);
     const event: HomeEvent = { entity: change.entity_id, kind, what, at: stamp(at), quiet: inQuiet(rule.quiet, at) };
 
     if (rule.snapshot) {
@@ -516,6 +591,7 @@ export function startHomeWatch(events: { emit(event: string, data: unknown): voi
     saveStill: (bytes, mediaType, at, entityId) => saveStill(bytes, mediaType, at, entityId),
     log: (entry) => { appendEntry(entry); },
     warn: (line) => console.warn(`  ${line}`),
+    plates: ha.plates,
   });
 
   link = new HaLink(url, token, {
