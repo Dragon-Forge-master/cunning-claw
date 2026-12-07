@@ -666,9 +666,11 @@ export async function scrollWindow(direction: "up" | "down", window?: string): P
     if (![g.X, g.Y, g.WIDTH, g.HEIGHT].every(Number.isFinite)) return false;
     const x = Math.round(g.X + g.WIDTH / 2);
     const y = Math.round(g.Y + g.HEIGHT / 2);
-    // Ten notches is a little under a screenful in most toolkits, so
-    // consecutive views overlap and can be joined.
-    await execFileAsync("xdotool", ["mousemove", String(x), String(y), "click", "--repeat", "10", "--delay", "15", direction === "up" ? "4" : "5"], { timeout: 10000 });
+    // Five notches. Ten was meant to be a little under a screenful, and in the
+    // Claude desktop app (7 Dec 2026) it was more than one, so no two views
+    // shared a line and whole paragraphs fell between them. Half a screen is
+    // slower, and every seam has lines in common.
+    await execFileAsync("xdotool", ["mousemove", String(x), String(y), "click", "--repeat", "5", "--delay", "15", direction === "up" ? "4" : "5"], { timeout: 10000 });
     return true;
   } catch {
     return false;

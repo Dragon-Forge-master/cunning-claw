@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { columnsFromTsv, frameLines, mergeFrames, overlap, readScreen, readScreenHeader, sameLine, type ScreenReadDeps } from "./screen-read.js";
+import { columnsFromTsv, frameLines, mergeFrames, overlap, readScreen, readScreenHeader, sameLine, stripFixed, type ScreenReadDeps } from "./screen-read.js";
 import { executeTool, setScreenReaderForTests, type ToolContext } from "./tools.js";
 import { isUntrustedToolName } from "./routing.js";
 
@@ -201,4 +201,52 @@ test("a reply that repeats itself is joined where it truly overlaps, not where i
   const misread = ["1. " + say[0], ...all.slice(4, 9)];
   assert.deepEqual(mergeFrames([prev, misread]).split("\n"), all.slice(0, 9), "lines 7 to 9 are kept, not swallowed");
   assert.equal(overlap(prev, misread), 3, "the true join is three lines, not the whole view");
+});
+
+// --- the Claude desktop app, 7 Dec 2026 ---
+//
+// Read on the operator's own screen: the sidebar came back five times, the
+// chat's title bar and message box at every seam, and a flickering badge kept
+// the reading going to the frame limit at the top of the chat.
+
+/** A window: a still sidebar with a badge that flickers, and a chat with a fixed header and footer. */
+function claudeWindow(chat: string[], rows: number, step: number) {
+  let top = Math.max(0, chat.length - rows);
+  let look = 0;
+  const sidebar = ["Pinned conversations", "Sniper game with ballistics", "Estimating app planning", "Pipeline design discussion", "Explain this codebase", "Code review session"];
+  const deps: ScreenReadDeps = {
+    capture: async () => ({ path: "x.png" }),
+    ocr: async () => {
+      look++;
+      return {
+        ok: true, text: "",
+        columns: [
+          // The badge sat mid-list on the operator's screen, where no join can line it up.
+          { left: 0, right: 200, lines: look % 2 ? [...sidebar.slice(0, 3), "33 unread", ...sidebar.slice(3)] : sidebar },
+          { left: 300, right: 900, lines: ["Cunning Claw repo access", ...chat.slice(top, top + rows), "Reply to Claude here", "Opus 5.5 Medium Auto"] },
+        ],
+      };
+    },
+    scroll: async (d) => { top = d === "up" ? Math.max(0, top - step) : top + step; return true; },
+    activeTitle: async () => "Claude",
+    settle: async () => {},
+  };
+  return deps;
+}
+
+test("in a window like the Claude app's: the chat whole, the sidebar once, no header or footer between the lines", async () => {
+  const chat = REPLY;
+  const r = await readScreen({ scroll: "up", maxFrames: 20 }, claudeWindow(chat, 12, 6));
+  assert.equal(r.stopped, "end reached", "a flickering badge does not keep it reading past the top");
+  const [sidebar, conversation] = r.text.split("\n\n");
+  assert.equal((sidebar.match(/Sniper game/g) ?? []).length, 1, "the sidebar once, not once a view");
+  const lines = conversation.split("\n").slice(1);
+  assert.deepEqual(lines, chat, "every line of the chat, once, in order, and nothing else");
+});
+
+test("a fixed header and footer are taken out of a panel that scrolled, and a still panel is left whole", () => {
+  const scrolled = [["Title", "a one", "a two", "a three", "a four", "Footer"], ["Title", "a three", "a four", "a five", "a six", "Footer"], ["Title", "a five", "a six", "a seven", "a eight", "Footer"]];
+  assert.ok(stripFixed(scrolled).every((f) => !f.includes("Title") && !f.includes("Footer")));
+  const still = [["Pinned", "Code review", "Badge"], ["Pinned", "Code review"], ["Pinned", "code review", "Badge"]];
+  assert.deepEqual(stripFixed(still), still);
 });

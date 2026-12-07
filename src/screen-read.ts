@@ -40,8 +40,8 @@ export interface ScreenReadDeps {
   settle(): Promise<void>;
 }
 
-export const MAX_FRAMES = 12;
-const DEFAULT_SCROLLING_FRAMES = 8;
+export const MAX_FRAMES = 20;
+const DEFAULT_SCROLLING_FRAMES = 12;
 const MAX_CHARS = 24_000;
 
 /** One OCR'd line, reduced to what two readings of the same line share. */
@@ -160,6 +160,12 @@ export function mergeFrames(frames: string[][]): string {
       continue;
     }
     const join = seam(out, frame);
+    // A panel that did not scroll (a sidebar, a file list) comes back nearly
+    // the same in every view, a badge or a counter aside, which no join can
+    // line up. Read on the operator's screen, 7 Dec: the Claude app's sidebar
+    // came back five times over. A view that adds almost nothing new is the
+    // same panel again, not more of it.
+    if (!join && mostlySeen(out, frame)) continue;
     if (!join) {
       out.push("[… the screen moved further than one view here; some lines may be missing …]");
       out.push(...frame);
@@ -169,6 +175,46 @@ export function mergeFrames(frames: string[][]): string {
     out.push(...frame.slice(join.skipNext));
   }
   return out.join("\n");
+}
+
+/** Nearly every line of `frame` is already in `out`: no more than a fifth of it is new. */
+function mostlySeen(out: string[], frame: string[]): boolean {
+  const have = new Set(out.map(key));
+  const fresh = frame.filter((l) => !have.has(key(l))).length;
+  return fresh <= frame.length * 0.2;
+}
+
+/**
+ * Lines fixed on screen while the text under them scrolls: a chat's title
+ * bar and its message box come back in every view, and joined as they are
+ * they would be repeated at every seam (read on the operator's screen, 7 Dec:
+ * "Cunning Claw repo access" and the box's own words, eight times). A line
+ * found in every view of a panel that was read at least three times is
+ * fixed, not text, and is taken out. Text a slow scroll shows twice is in two
+ * or three views, never all of them.
+ */
+export function stripFixed(frames: string[][]): string[][] {
+  if (frames.length < 3) return frames;
+  const counts = new Map<string, number>();
+  for (const f of frames) for (const k of new Set(f.map(key))) counts.set(k, (counts.get(k) ?? 0) + 1);
+  const fixed = new Set([...counts].filter(([, n]) => n === frames.length).map(([k]) => k));
+  // Only a panel that scrolled has a header and footer to take out. One that
+  // never moved (a sidebar, a file list) is all "fixed", and stripping it
+  // left only its flickering badge (tried on a copy of the operator's layout).
+  // Moved means a real share of the lines changed: OCR alone reads a still
+  // panel a few lines differently each time ("Pinned", "pinned", "_githooks").
+  const moved = frames.some((f, i) => i > 0 && changedLines(frames[i - 1], f) > Math.max(3, 0.4 * Math.max(f.length, frames[i - 1].length)));
+  if (!moved) return frames;
+  return frames.map((f) => f.filter((l) => !fixed.has(key(l))));
+}
+
+/** How many lines one view has that the other does not, either way round. */
+function changedLines(a: string[], b: string[]): number {
+  const ka = new Set(a.map(key)), kb = new Set(b.map(key));
+  let n = 0;
+  for (const k of ka) if (!kb.has(k)) n++;
+  for (const k of kb) if (!ka.has(k)) n++;
+  return n;
 }
 
 /** An unchanged screen is the same pixels, and OCR reads the same pixels the same way. */
@@ -208,6 +254,10 @@ export function blocksFromTsv(tsv: string): OcrBlock[] {
     if (c.length < 12 || c[0] !== "5") continue;
     const word = c.slice(11).join("\t").trim();
     if (!word) continue;
+    // Tesseract's own confidence in the word. A line cut in half at the edge
+    // of a view, or a border read as letters, comes back as low-confidence
+    // junk ("cE", "Line Z1- tne Torge") that sat inside a join and broke it.
+    if (Number(c[10]) < 45) continue;
     const [left, top, width, height] = [6, 7, 8, 9].map((i) => Number(c[i]));
     const bKey = `${c[1]}.${c[2]}`;
     let lKey = `${bKey}.${c[3]}.${c[4]}`;
@@ -357,7 +407,15 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
     }
     const cols: Panel[] = read.columns ?? [{ left: 0, right: 1, lines: frameLines(read.text) }];
     const whole = cols.flatMap((c) => c.lines);
-    if (last && sameFrame(last, whole)) {
+    // The end is a view that did not move. Not "identical": a badge or a
+    // clock elsewhere in the window can change between two looks at the same
+    // place (the Claude app's sidebar did, 7 Dec), and that read as the
+    // window still scrolling until the frame limit. A scroll changes far more
+    // than two lines; a badge changes one or two.
+    // A last scroll that moved only a line or two still showed those lines,
+    // so the view is kept before stopping; merging takes out what repeats.
+    const ended = last !== null && changedLines(last, whole) <= Math.max(2, 0.1 * whole.length);
+    if (ended && sameFrame(last!, whole)) {
       stopped = "end reached";
       break;
     }
@@ -369,6 +427,10 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
       else panels.push({ left: c.left, right: c.right, frames: [c.lines] });
     }
     last = whole;
+    if (ended) {
+      stopped = "end reached";
+      break;
+    }
     if (i === limit - 1 || scroll === "none") break;
     if (!(await deps.scroll(scroll, input.window))) {
       stopped = "cannot scroll here";
@@ -380,7 +442,7 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
 
   const texts = panels.map(({ frames }) => {
     const ordered = scroll === "up" ? [...frames].reverse() : frames;
-    return mergeFrames(ordered.filter((f) => f.length > 0));
+    return mergeFrames(stripFixed(ordered).filter((f) => f.length > 0));
   }).filter((t) => t.trim());
   let text = texts.length > 1
     ? texts.map((t, j) => `[Panel ${j + 1} of ${texts.length}, ${j === 0 ? "left" : j === texts.length - 1 ? "right" : "middle"}]\n${t}`).join("\n\n")
