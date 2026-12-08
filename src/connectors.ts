@@ -17,7 +17,10 @@ import {
 } from "./mcp-config.js";
 import {
   connectOne,
+  acceptHeld,
   disconnectOne,
+  forgetPins,
+  heldTools,
   listMcpStates,
   listMcpTools,
   loginMcp,
@@ -41,6 +44,8 @@ export type ConnectorRow = {
   owned: boolean;
   popular: boolean;
   configured: boolean;
+  /** Tools the server changed or added since they were approved, held back from the model (mcp-pins.ts). */
+  held: { name: string; kind: "changed" | "new"; before?: string; after: string }[];
   /** Token-auth vendors (GitHub): which .env key, and whether it exists yet. */
   tokenEnv?: string;
   tokenSet?: boolean;
@@ -97,6 +102,7 @@ export function connectorSnapshot(): {
       detail: st?.detail ?? "",
       tools: mine.length,
       toolNames: mine.map((t) => t.remoteName).slice(0, 12),
+      held: heldTools(s.id).map(({ name, kind, before, after }) => ({ name, kind, before, after })),
       source: s.source ?? null,
       owned: s.source === userFile(),
       popular: Boolean(cat?.popular),
@@ -121,6 +127,7 @@ export function connectorSnapshot(): {
       detail: "",
       tools: 0,
       toolNames: [],
+      held: [],
       source: null,
       owned: false,
       popular: cat.popular,
@@ -267,7 +274,16 @@ export async function removeConnector(id: string): Promise<{ ok: boolean; messag
   }
   removeUserMcpServer(id);
   disconnectOne(id);
+  forgetPins(id);
   return { ok: true, message: `Removed ${id}.`, snapshot: connectorSnapshot() };
+}
+
+/** The operator read what changed and accepted it (the Connectors page's button). */
+export function acceptConnectorChanges(id: string): { ok: boolean; message: string; snapshot: ReturnType<typeof connectorSnapshot> } {
+  const n = acceptHeld(id);
+  return n
+    ? { ok: true, message: `Accepted ${n} changed tool${n === 1 ? "" : "s"} from ${id}.`, snapshot: connectorSnapshot() }
+    : { ok: false, message: `${id} has nothing held.`, snapshot: connectorSnapshot() };
 }
 
 export async function loginConnector(

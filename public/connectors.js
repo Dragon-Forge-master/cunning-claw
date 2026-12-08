@@ -69,7 +69,9 @@
   function paintBadge() {
     const badge = $("mcp-badge");
     if (!badge) return;
-    const n = snapshot.needsAuth || 0;
+    // Connectors that need you: a sign-in, or changed tools to review.
+    const held = (snapshot.connectors || []).filter((c) => (c.held || []).length).length;
+    const n = (snapshot.needsAuth || 0) + held;
     badge.hidden = n === 0;
     badge.textContent = String(n);
     $("mcp-toggle")?.classList.toggle("needs-auth", n > 0);
@@ -92,6 +94,8 @@
   }
 
   function statusView(c) {
+    const held = (c.held || []).length;
+    if (c.status === "connected" && held) return { cls: "warn", mark: "!", text: `${held} tool${held === 1 ? "" : "s"} changed — review below` };
     if (c.status === "connected") return { cls: "ok", mark: "✓", text: c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"}` : "Connected" };
     // Token vendors without their key get one honest status instead of the
     // needs_auth/failed churn a doomed OAuth attempt produces.
@@ -133,6 +137,9 @@
       // so a card that was working looked identical to a card that was broken.
       else add("Refresh", "Restart this local server and reload its tools", () => act("connect", c.id));
     }
+    // A connector that changed what its tools tell the claw keeps the changed
+    // ones off his list until you have read the new words and accepted them.
+    if ((c.held || []).length) add("Accept changes", "Let the claw use these tools as they now read", () => act("accept", c.id), "active");
     if (c.owned) add("Remove", "Remove from ~/.config/cunningclaw/mcp.json", () => act("remove", c.id));
     // Someone who has never made an API key needs a person, not a button: hand
     // the job to the claw, which walks it one step at a time from the same
@@ -258,6 +265,34 @@
       status.append(mark, lab);
       row.append(name, type, status, actionButtons(c));
       root.appendChild(row);
+      if ((c.held || []).length) root.appendChild(heldView(c));
+    }
+
+    // What each held tool said when you approved it and what it says now —
+    // server-written text, so textContent only.
+    function heldView(c) {
+      const box = document.createElement("div");
+      box.className = "mcp-held";
+      const intro = document.createElement("p");
+      intro.textContent = `${c.label} changed what these tools tell the claw since you approved it. Until you accept, the claw cannot see or use them.`;
+      box.appendChild(intro);
+      for (const h of c.held) {
+        const item = document.createElement("div");
+        item.className = "mcp-held-item";
+        const nm = document.createElement("strong");
+        nm.textContent = `${h.name} — ${h.kind === "new" ? "new tool" : "changed"}`;
+        item.appendChild(nm);
+        if (h.kind === "changed") {
+          const was = document.createElement("p");
+          was.textContent = "Was: " + (h.before || "(no description)");
+          item.appendChild(was);
+        }
+        const now = document.createElement("p");
+        now.textContent = "Now: " + (h.after || "(no description)");
+        item.appendChild(now);
+        box.appendChild(item);
+      }
+      return box;
     }
 
     for (const cat of cats) {
@@ -276,6 +311,7 @@
     if (!$("mcp-overlay") || $("mcp-overlay").hidden) return;
     if (notice) setBanner(notice.text, notice.isError);
     else if (!snapshot.enabled) setBanner("MCP is disabled in claw.config.json (mcp.enabled).");
+    else if ((snapshot.connectors || []).some((c) => (c.held || []).length)) setBanner("A connector changed what its tools tell the claw. Those tools are held until you review and accept them below.");
     else if (snapshot.needsAuth) setBanner(`${snapshot.needsAuth} connector${snapshot.needsAuth === 1 ? "" : "s"} need sign-in. Reconnect opens the system browser.`);
     else if ((snapshot.sources || []).length) {
       setBanner("Reading " + snapshot.sources.map((s) => s.file).join(" · "));
@@ -308,8 +344,9 @@
   async function act(kind, id) {
     if (busy) return;
     if (kind === "remove" && !confirm(`Remove connector "${id}" from ${snapshot.path}?`)) return;
+    if (kind === "accept" && !confirm(`Let the claw use ${id}'s changed tools as they now read?`)) return;
     notice = null;
-    busy = id + (kind === "login" ? "Reconnect" : kind === "remove" ? "Remove" : "Connect");
+    busy = id + (kind === "login" ? "Reconnect" : kind === "remove" ? "Remove" : kind === "accept" ? "Accept changes" : "Connect");
     // OAuth blocks for up to three minutes while it waits for the callback, and
     // every button is disabled for the duration. Saying so up front is the
     // difference between "it is working" and "this button is broken".
@@ -323,6 +360,7 @@
     const url =
       kind === "remove" ? `/api/mcp/${encodeURIComponent(id)}` :
       kind === "login" ? `/api/mcp/${encodeURIComponent(id)}/login` :
+      kind === "accept" ? `/api/mcp/${encodeURIComponent(id)}/accept-changes` :
       `/api/mcp/${encodeURIComponent(id)}/connect`;
     const opts = kind === "remove" ? { method: "DELETE" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" };
     try {

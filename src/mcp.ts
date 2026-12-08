@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import type Anthropic from "@anthropic-ai/sdk";
-import { config, ROOT } from "./config.js";
+import path from "node:path";
+import { config, DATA_DIR, ROOT } from "./config.js";
 import {
   loadAllMcpServers,
   type McpServerConfig,
@@ -9,6 +10,7 @@ import {
 import { catalogueById } from "./mcp-catalog.js";
 import { authorizeMcp, refreshIfNeeded, tokenFor } from "./mcp-oauth.js";
 import { fenceAttr } from "./browser-ax.js";
+import { acceptTools, checkTools, emptyPins, fingerprint, forgetServer, loadPins, savePins, type HeldTool } from "./mcp-pins.js";
 
 export type { McpServerConfig } from "./mcp-config.js";
 
@@ -60,6 +62,8 @@ export type McpServerState = {
   status: "connected" | "needs_auth" | "failed" | "disabled";
   detail: string;
   tools: number;
+  /** Tools held back because the server changed them since they were approved. */
+  held?: number;
 };
 
 interface Pending {
@@ -271,6 +275,14 @@ class McpConnection {
 const connections = new Map<string, McpConnection>();
 let discovered: McpTool[] = [];
 let states: McpServerState[] = [];
+/** Tools a server changed or added since the operator approved it: kept off the model's list (mcp-pins.ts). */
+let held = new Map<string, { tool: McpTool; why: HeldTool }[]>();
+
+let pinsFile = path.join(DATA_DIR, "mcp-pins.json");
+/** Tests give each file its own pins, so two files' mock servers never meet. */
+export function setPinsFileForTests(file: string): void {
+  pinsFile = file;
+}
 
 /** A server writes its own tool descriptions, and they reach the system prompt. */
 function sanitiseDescription(raw: unknown): string {
@@ -551,15 +563,15 @@ export function listMcpStates(): McpServerState[] {
   return states;
 }
 
-function harvestTools(cfg: McpServerConfig, result: any): number {
+function harvestTools(cfg: McpServerConfig, result: any, into: McpTool[]): number {
   const allow = new Set(cfg.allow ?? []);
   const writes = new Set(cfg.writeTools ?? []);
   const reads = new Set(cfg.readTools ?? []);
   let taken = 0;
   for (const t of result?.tools ?? []) {
     if (allow.size && !allow.has(t.name)) continue;
-    if (taken >= mcpConfig().maxToolsPerServer) break;
-    discovered.push({
+    if (into.length >= mcpConfig().maxToolsPerServer) break;
+    into.push({
       serverId: cfg.id,
       remoteName: t.name,
       localName: localName(cfg.id, t.name),
@@ -584,23 +596,99 @@ async function listAllTools(conn: McpConnection): Promise<any[]> {
   return batches;
 }
 
+/**
+ * Split a server's tools into those still as the operator approved them and
+ * those held (mcp-pins.ts). A server seen for the first time is pinned as it
+ * stands. A pins file that cannot be read holds everything rather than
+ * trusting every server afresh.
+ */
+function pinCheck(serverId: string, offered: McpTool[]): { allowed: McpTool[]; holding: { tool: McpTool; why: HeldTool }[] } {
+  const pins = loadPins(pinsFile);
+  if (!pins) {
+    return {
+      allowed: [],
+      holding: offered.map((tool) => ({
+        tool,
+        why: { name: tool.remoteName, kind: "changed" as const, after: tool.description, hash: fingerprint({ description: tool.description, inputSchema: tool.inputSchema }) },
+      })),
+    };
+  }
+  const check = checkTools(pins, serverId, offered.map((t) => ({ name: t.remoteName, description: t.description, inputSchema: t.inputSchema })));
+  if (check.firstSight) {
+    try { savePins(pinsFile, check.pins); } catch { /* still connected; pinned at the next connect */ }
+  }
+  const ok = new Set(check.allowed);
+  const why = new Map(check.held.map((h) => [h.name, h]));
+  return {
+    allowed: offered.filter((t) => ok.has(t.remoteName)),
+    holding: offered.filter((t) => why.has(t.remoteName)).map((tool) => ({ tool, why: why.get(tool.remoteName)! })),
+  };
+}
+
+/** What a server is holding back, for the Connectors page: names and old and new words. */
+export function heldTools(serverId?: string): { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string }[] {
+  const out: { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string }[] = [];
+  for (const [id, list] of held) {
+    if (serverId && id !== serverId) continue;
+    for (const { why } of list) out.push({ serverId: id, name: why.name, kind: why.kind, before: why.before, after: why.after });
+  }
+  return out;
+}
+
+/**
+ * The operator accepted a server's changed tools: pin them as they stand and
+ * offer them to the model. Only the HUD calls this, never a tool: releasing
+ * a held description is the operator's decision, and the model must not be
+ * able to talk its way to it.
+ */
+export function acceptHeld(serverId: string): number {
+  const list = held.get(serverId);
+  if (!list?.length) return 0;
+  const pins = loadPins(pinsFile) ?? emptyPins();
+  savePins(pinsFile, acceptTools(pins, serverId, list.map((h) => h.why)));
+  held.delete(serverId);
+  discovered.push(...list.map((h) => h.tool));
+  const st = states.find((s) => s.id === serverId);
+  if (st) {
+    st.tools += list.length;
+    st.detail = `${st.tools} tool(s)`;
+    delete st.held;
+  }
+  return list.length;
+}
+
+/** A removed server's pins go with it, so adding it again is a fresh approval. */
+export function forgetPins(serverId: string): void {
+  const pins = loadPins(pinsFile);
+  if (pins?.servers[serverId]) savePins(pinsFile, forgetServer(pins, serverId));
+  held.delete(serverId);
+}
+
 async function attach(cfg: McpServerConfig, log: (line: string) => void): Promise<void> {
   const conn = new McpConnection(cfg);
   try {
     await conn.start();
     const batches = await listAllTools(conn);
     connections.set(cfg.id, conn);
-    let taken = 0;
-    for (const b of batches) taken += harvestTools(cfg, b);
+    const offered: McpTool[] = [];
+    for (const b of batches) harvestTools(cfg, b, offered);
+    const { allowed, holding } = pinCheck(cfg.id, offered);
+    discovered.push(...allowed);
+    if (holding.length) held.set(cfg.id, holding);
+    else held.delete(cfg.id);
+    const taken = allowed.length;
     states = states.filter((s) => s.id !== cfg.id);
     states.push({
       id: cfg.id,
       transport: cfg.transport,
       status: "connected",
-      detail: `${taken} tool(s)`,
+      detail: holding.length
+        ? `${taken} tool(s); ${holding.length} held — changed since you approved them, accept on the Connectors page`
+        : `${taken} tool(s)`,
       tools: taken,
+      ...(holding.length ? { held: holding.length } : {}),
     });
-    log(`  MCP ${cfg.id}: ${taken} tool(s) via ${cfg.transport}`);
+    log(`  MCP ${cfg.id}: ${taken} tool(s) via ${cfg.transport}${holding.length ? `, ${holding.length} held (changed since approved)` : ""}`);
   } catch (err: any) {
     const msg = String(err?.message ?? err);
     const needs = conn.needsAuth || /HTTP 401|needs OAuth/i.test(msg);
@@ -628,6 +716,7 @@ async function attach(cfg: McpServerConfig, log: (line: string) => void): Promis
 export async function connectAll(log: (line: string) => void = () => {}): Promise<McpTool[]> {
   discovered = [];
   states = [];
+  held = new Map();
   for (const [, c] of connections) c.stop();
   connections.clear();
 
@@ -669,12 +758,14 @@ export function disconnectOne(id: string): void {
   }
   discovered = discovered.filter((t) => t.serverId !== id);
   states = states.filter((s) => s.id !== id);
+  held.delete(id);
 }
 
 /** Test/helper: connect an explicit list (does not reload config files). */
 export async function connectServers(servers: McpServerConfig[], log: (line: string) => void = () => {}): Promise<McpTool[]> {
   discovered = [];
   states = [];
+  held = new Map();
   for (const [, c] of connections) c.stop();
   connections.clear();
   for (const cfg of servers) await attach(cfg, log);
@@ -695,6 +786,13 @@ export function mcpStatusText(): string {
         lines.push(`  ${t.localName}${hint ? `  args: ${hint}` : ""}`);
       }
     }
+  }
+  const holding = heldTools();
+  if (holding.length) {
+    lines.push(
+      `Held, not offered to you: ${holding.map((h) => `${h.serverId}/${h.name} (${h.kind})`).join(", ")}. ` +
+      `The server changed or added these since ${config.persona.userName} approved it. Only ${config.persona.userName} can release them, on the HUD's Connectors page; you cannot, and should not try.`,
+    );
   }
   const auth = states.filter((s) => s.status === "needs_auth").map((s) => s.id);
   if (auth.length) lines.push(`Sign in with mcp_login, server id: ${auth.join(", ")}`);

@@ -28,6 +28,7 @@ import {
   loginConnector,
   removeConnector,
   retryConnector,
+  acceptConnectorChanges,
 } from "./connectors.js";
 import { startHeartbeat, heartbeatStatus } from "./heartbeat.js";
 import { startSchedule, scheduleStatus } from "./schedule.js";
@@ -955,6 +956,13 @@ app.post("/api/mcp/:id/login", async (req, res) => {
   const result = await loginConnector(String(req.params.id ?? ""), (line) =>
     broadcast("notice", { message: line.trim() }),
   );
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+// Releasing tools a connector changed is the operator's decision alone: this
+// route is the only way, and no tool calls it (mcp-pins.ts).
+app.post("/api/mcp/:id/accept-changes", (req, res) => {
+  const result = acceptConnectorChanges(String(req.params.id ?? ""));
   res.status(result.ok ? 200 : 400).json(result);
 });
 
