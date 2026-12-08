@@ -32,8 +32,14 @@ export interface ScreenReadDeps {
    * to right (see columnsFromTsv). Columns win when both are given.
    */
   ocr(png: string): Promise<{ ok: boolean; text: string; columns?: Panel[]; error?: string }>;
-  /** Scroll the window under the pointer one screenful; false where scrolling is unsupported. */
-  scroll(direction: "up" | "down", window?: string): Promise<boolean>;
+  /**
+   * Scroll the window under the pointer; false where scrolling is unsupported.
+   * `notches` is how many turns of the wheel, where the scroll is a wheel
+   * (see `stepped`); a scroll by the page ignores it.
+   */
+  scroll(direction: "up" | "down", window?: string, notches?: number): Promise<boolean>;
+  /** The scroll honours `notches`, so the step can be fitted to the window. */
+  stepped?: boolean;
   /** The focused window's title, for the fence's source. */
   activeTitle(): Promise<string | null>;
   /** Let the window redraw after a scroll. */
@@ -41,6 +47,11 @@ export interface ScreenReadDeps {
 }
 
 export const MAX_FRAMES = 20;
+/** Wheel notches for the first scroll; later ones are fitted to what it moved. */
+export const FIRST_NOTCHES = 5;
+const MAX_NOTCHES = 10;
+/** Times one read may step back after scrolling too far. */
+const MAX_STEP_BACKS = 4;
 const DEFAULT_SCROLLING_FRAMES = 12;
 const MAX_CHARS = 24_000;
 
@@ -296,6 +307,31 @@ function changedLines(a: string[], b: string[]): number {
   return n;
 }
 
+/**
+ * How much of the panel that scrolled the new view kept from the last: the
+ * share of its text, by length, in lines already seen anywhere in the last
+ * view, for the panel that kept least. A line counts as seen when it and a
+ * line of the last view are one inside the other: on a copy of the operator's
+ * layout, tesseract cut the chat's lines in two in one view and not the next,
+ * and once split the chat into two panels, and lines compared whole read as
+ * nothing kept. A panel that did not scroll (a sidebar) keeps everything and
+ * would hide the chat's move if counted with it. Null when no panel is big
+ * enough to measure.
+ */
+function keptShare(prev: Panel[], next: Panel[]): number | null {
+  const old = prev.flatMap((p) => p.lines.map(key)).filter((k) => k.length >= 8);
+  const seen = (k: string) => k.length >= 8 && old.some((o) => o.includes(k) || k.includes(o));
+  let least: number | null = null;
+  for (const c of next) {
+    const ks = c.lines.map(key);
+    const total = ks.reduce((n, k) => n + k.length, 0);
+    if (c.lines.length < 8 || total < 200) continue;
+    const share = ks.filter(seen).reduce((n, k) => n + k.length, 0) / total;
+    if (least === null || share < least) least = share;
+  }
+  return least;
+}
+
 /** An unchanged screen is the same pixels, and OCR reads the same pixels the same way. */
 function sameFrame(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((l, i) => key(l) === key(b[i]));
@@ -477,6 +513,16 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
   // beside it is read through.
   const panels: { left: number; right: number; frames: string[][] }[] = [];
   let last: string[] | null = null;
+  let lastCols: Panel[] | null = null;
+  // How far a wheel notch moves depends on the app, the window's height and
+  // the screen's scaling, so no fixed count is right. Read on the operator's
+  // screen, 8 Dec: five notches moved the Claude app's chat almost a whole
+  // view, the views shared two lines, and three of eleven joins failed. Each
+  // scroll is measured by how much of the view it kept, and the next is
+  // fitted to move about half a view; one that kept too little to join is
+  // stepped back and read again.
+  let notches = FIRST_NOTCHES;
+  let stepBacks = 0;
   let looks = 0;
   let stopped: ReadScreenResult["stopped"] = scroll === "none" ? "one view" : "frame limit";
   for (let i = 0; i < limit; i++) {
@@ -502,6 +548,27 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
       stopped = "end reached";
       break;
     }
+    if (deps.stepped && lastCols && scroll !== "none") {
+      const kept = keptShare(lastCols, cols);
+      if (kept !== null) {
+        const fitted = Math.max(1, Math.min(MAX_NOTCHES, Math.round((0.5 * notches) / Math.max(0.05, 1 - kept))));
+        if (kept < 0.25 && fitted < notches && stepBacks < MAX_STEP_BACKS) {
+          // Too far to join: this view is not kept. Back the difference, so
+          // the next look is the fitted step from the last view kept.
+          stepBacks++;
+          const back = notches - fitted;
+          notches = fitted;
+          if (!(await deps.scroll(scroll === "up" ? "down" : "up", input.window, back))) {
+            stopped = "cannot scroll here";
+            break;
+          }
+          await deps.settle();
+          i--;
+          continue;
+        }
+        notches = fitted;
+      }
+    }
     looks++;
     for (const c of cols) {
       const width = c.right - c.left;
@@ -515,12 +582,13 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
       else panels.push({ left: c.left, right: c.right, frames: [c.lines] });
     }
     last = whole;
+    lastCols = cols;
     if (ended) {
       stopped = "end reached";
       break;
     }
     if (i === limit - 1 || scroll === "none") break;
-    if (!(await deps.scroll(scroll, input.window))) {
+    if (!(await deps.scroll(scroll, input.window, notches))) {
       stopped = "cannot scroll here";
       break;
     }

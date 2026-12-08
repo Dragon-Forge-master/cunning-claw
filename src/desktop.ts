@@ -647,7 +647,7 @@ export async function typeOnDesktop(text: string, window?: string): Promise<stri
  * turn changes nothing in the app, so it needs no card. False where it cannot
  * be done, so the caller reads one view and says so.
  */
-export async function scrollWindow(direction: "up" | "down", window?: string): Promise<boolean> {
+export async function scrollWindow(direction: "up" | "down", window?: string, notches = 5): Promise<boolean> {
   if (host() === "other" || host() === "win32") return false;
   const aim = await aimWindow(window);
   if (aim.error) return false;
@@ -666,11 +666,12 @@ export async function scrollWindow(direction: "up" | "down", window?: string): P
     if (![g.X, g.Y, g.WIDTH, g.HEIGHT].every(Number.isFinite)) return false;
     const x = Math.round(g.X + g.WIDTH / 2);
     const y = Math.round(g.Y + g.HEIGHT / 2);
-    // Five notches. Ten was meant to be a little under a screenful, and in the
-    // Claude desktop app (7 Dec 2026) it was more than one, so no two views
-    // shared a line and whole paragraphs fell between them. Half a screen is
-    // slower, and every seam has lines in common.
-    await execFileAsync("xdotool", ["mousemove", String(x), String(y), "click", "--repeat", "5", "--delay", "15", direction === "up" ? "4" : "5"], { timeout: 10000 });
+    // Five notches unless told otherwise. Ten was meant to be a little under
+    // a screenful, and in the Claude desktop app (7 Dec 2026) it was more than
+    // one; on a shorter window (8 Dec) five were nearly one too. read_screen
+    // measures each scroll and fits the next (screen-read.ts, keptShare).
+    const turns = Math.max(1, Math.min(20, Math.floor(notches) || 5));
+    await execFileAsync("xdotool", ["mousemove", String(x), String(y), "click", "--repeat", String(turns), "--delay", "15", direction === "up" ? "4" : "5"], { timeout: 10000 });
     return true;
   } catch {
     return false;

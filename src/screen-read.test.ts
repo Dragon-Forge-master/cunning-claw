@@ -351,3 +351,43 @@ test("a line that lost its list number is the same line; two different numbers n
   assert.ok(!merged.some((l) => /may be missing/.test(l)), "they join");
   assert.equal(merged.length, 22, "fourteen numbered, then eight more, and the junk dropped");
 });
+
+test("a scroll that moves nearly a whole view is fitted down, so every view joins the last", async () => {
+  // The operator's screen, 8 Dec: on a shorter Claude window five wheel
+  // notches moved the chat almost a whole view, the views shared two lines,
+  // and three joins of eleven failed. Here a notch moves four lines of a
+  // twenty-line view, so five move nineteen.
+  const chat = Array.from({ length: 90 }, (_, i) => `Reply line ${i + 1} about the ${["forge", "anvil", "harbour", "lantern", "orchard"][i % 5]} and its keeper`);
+  const rows = 20;
+  let top = chat.length - rows;
+  const steps: string[] = [];
+  const r = await readScreen({ scroll: "up", maxFrames: 20 }, {
+    capture: async () => ({ path: "x.png" }),
+    ocr: async () => ({ ok: true, text: "", columns: [{ left: 300, right: 900, lines: ["Cunning Claw repo access", ...chat.slice(top, top + rows), "goahead with the pinning", "Opus 5.5 Medium", "Auto"] }] }),
+    scroll: async (d, _w, notches = 5) => {
+      steps.push(`${d} ${notches}`);
+      top = Math.max(0, Math.min(chat.length - rows, top + (d === "up" ? -1 : 1) * Math.min(19, notches * 4)));
+      return true;
+    },
+    stepped: true,
+    activeTitle: async () => "Claude", settle: async () => {},
+  });
+  assert.equal(r.stopped, "end reached");
+  assert.doesNotMatch(r.text, /may be missing/, "every view joined the one before");
+  assert.deepEqual(r.text.split("\n").filter((l) => l.startsWith("Reply line")), chat, "the whole reply, once, in order");
+  assert.ok(steps.includes("down 2") || steps.includes("down 3"), `the first scroll, too far, was stepped back (${steps.join(", ")})`);
+  assert.ok(steps.slice(2).every((s) => !s.endsWith(" 5")), "later scrolls were fitted, not five again");
+});
+
+test("a scroll that cannot be stepped is never stepped back", async () => {
+  const chat = Array.from({ length: 60 }, (_, i) => `Reply line ${i + 1} about the forge and its keeper`);
+  let top = chat.length - 20;
+  const steps: string[] = [];
+  await readScreen({ scroll: "up", maxFrames: 6 }, {
+    capture: async () => ({ path: "x.png" }),
+    ocr: async () => ({ ok: true, text: "", columns: [{ left: 0, right: 600, lines: chat.slice(top, top + 20) }] }),
+    scroll: async (d) => { steps.push(d); top = Math.max(0, top - 19); return true; },
+    activeTitle: async () => null, settle: async () => {},
+  });
+  assert.ok(steps.every((s) => s === "up"), "a page scroll (macOS) goes one way only");
+});

@@ -1691,7 +1691,9 @@ const realScreenReader: ScreenReadDeps = {
       };
     }
   },
-  scroll: (direction, window) => desktop.scrollWindow(direction, window),
+  scroll: (direction, window, notches) => desktop.scrollWindow(direction, window, notches),
+  // The wheel is X11's; macOS scrolls by the page and ignores a count.
+  stepped: desktop.captureBackend() === "x11",
   activeTitle: () => desktop.activeWindowName(),
   settle: () => new Promise((r) => setTimeout(r, 450)),
 };
