@@ -57,6 +57,21 @@ export function frameLines(text: string): string[] {
     .filter((l) => key(l).length >= 2);
 }
 
+/**
+ * The same line, word for word, allowing for a list number one reading lost.
+ * On a copy of the operator's screen (8 Dec), tesseract read lines 18 to 31
+ * of a numbered reply as ". What I can add…" in one view and "18. What I can
+ * add…" in the next. A number on one side and none on the other is the same
+ * line; two different numbers ("1. That's…", "21. That's…") never are.
+ */
+export function sameWords(a: string, b: string): boolean {
+  if (key(a) === key(b)) return true;
+  const numbered = (l: string) => /^\W*\d/.test(l);
+  if (numbered(a) === numbered(b)) return false;
+  const bare = (l: string) => key(l).replace(/^\d+/, "");
+  return bare(a) === bare(b);
+}
+
 /** Edit distance between two short strings, for telling a misread line from a different one. */
 function distance(a: string, b: string): number {
   if (a === b) return 0;
@@ -112,7 +127,7 @@ function bestOverlap(prev: string[], next: string[]): { k: number; exact: number
     for (let i = 0; i < k; i++) {
       const a = prev[prev.length - k + i], b = next[i];
       if (key(a) === key(b)) exact++;
-      else if (!sameLine(a, b)) { all = false; break; }
+      else if (!sameLine(a, b) && !sameWords(a, b)) { all = false; break; }
     }
     // Every line must agree, a misread letter or two forgiven, and some must
     // agree exactly: a run of look-alike list items shifted by one agrees
@@ -156,7 +171,8 @@ export function seam(prev: string[], next: string[]): { dropPrev: number; skipNe
  *
  * So: find a line of the next view's first few that is, word for word, a
  * line near the end of what has been read, and walk forward from there in
- * step, stepping over up to four stray lines on either side. The join counts
+ * step, stepping over stray lines on either side (up to three at a time,
+ * six in all). The join counts
  * if the walk reaches within four lines of the end (what is left is the
  * message box, junk to drop), at least two lines matched exactly and at
  * least four matched in all. Of
@@ -171,17 +187,34 @@ function seamAcrossStrays(prev: string[], next: string[]): { dropPrev: number; s
       let p = i, q = j, exact = 0, close = 0, strays = 0;
       while (p < prev.length && q < next.length) {
         if (key(prev[p]) === key(next[q])) { exact++; p++; q++; continue; }
-        if (same(prev[p], next[q])) { close++; p++; q++; continue; }
-        if (strays >= 4) break;
-        if (same(prev[p + 1], next[q])) { p++; strays++; continue; }
-        if (same(prev[p], next[q + 1])) { q++; strays++; continue; }
-        if (same(prev[p + 1], next[q + 1])) { p++; q++; strays++; continue; }
-        break;
+        if (same(prev[p], next[q]) || sameWords(prev[p], next[q])) { close++; p++; q++; continue; }
+        // Step over strays: the nearest pair of matching lines up to three
+        // ahead on either side. One step was not enough on the operator's
+        // screen, 8 Dec: a pop-up over the bottom of a view split one line
+        // into two garbled pieces ("v ition machine, and you", "is your CCTV
+        // and home-aut"), two strays against one clean line.
+        let step: [number, number] | null = null;
+        for (let n = 1; n <= 6 && !step; n++) {
+          for (let dp = 0; dp <= Math.min(3, n) && !step; dp++) {
+            const dq = n - dp;
+            if (dq > 3) continue;
+            if (same(prev[p + dp], next[q + dq])) step = [dp, dq];
+          }
+        }
+        if (!step || strays + Math.max(step[0], step[1]) > 6) break;
+        strays += Math.max(step[0], step[1]);
+        p += step[0];
+        q += step[1];
       }
       // Three exact lines, or two exact and two more a letter or a list
       // number apart: one view read "Make the Twilio account." and the next
       // "1. Make the Twilio account." (the operator's screen, 8 Dec).
-      if (prev.length - p > 4 || exact < 2 || exact + close < 4) continue;
+      // A numbered anchor is enough with four more lines behind it: a list's
+      // number is on one line only, so it cannot pull the join to an earlier
+      // copy of a sentence the way an unnumbered line could.
+      const numberedAnchor = /^\W*\d/.test(next[j]);
+      if (prev.length - p > 4 || exact + close < 4) continue;
+      if (exact < 2 && !(numberedAnchor && exact >= 1 && close >= 4)) continue;
       if (!best || exact > best.exact) best = { dropPrev: prev.length - p, skipNext: q, exact };
     }
   }
@@ -303,7 +336,11 @@ export function blocksFromTsv(tsv: string): OcrBlock[] {
     // Tesseract's own confidence in the word. A line cut in half at the edge
     // of a view, or a border read as letters, comes back as low-confidence
     // junk ("cE", "Line Z1- tne Torge") that sat inside a join and broke it.
-    if (Number(c[10]) < 45) continue;
+    // A list's number is kept however unsure tesseract is of it: it is what
+    // tells "1. That's…" from "21. That's…", and with the numbers dropped
+    // ("18. What…" read as ". What…") a numbered reply's views would not join
+    // (found on a copy of the operator's screen, 8 Dec).
+    if (Number(c[10]) < 45 && !MARKER.test(word)) continue;
     const [left, top, width, height] = [6, 7, 8, 9].map((i) => Number(c[i]));
     const bKey = `${c[1]}.${c[2]}`;
     let lKey = `${bKey}.${c[3]}.${c[4]}`;

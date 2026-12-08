@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { columnsFromTsv, frameLines, mergeFrames, overlap, seam, readScreen, readScreenHeader, sameLine, stripFixed, type ScreenReadDeps } from "./screen-read.js";
+import { columnsFromTsv, frameLines, mergeFrames, overlap, sameWords, seam, readScreen, readScreenHeader, sameLine, stripFixed, type ScreenReadDeps } from "./screen-read.js";
 import { executeTool, setScreenReaderForTests, type ToolContext } from "./tools.js";
 import { isUntrustedToolName } from "./routing.js";
 
@@ -314,4 +314,40 @@ test("a list read with its numbers in one view and without them in the next stil
   assert.doesNotMatch(merged, /may be missing/);
   assert.equal((merged.match(/CJVS first/g) ?? []).length, 1);
   assert.match(merged, /I'll build the receptionist/);
+});
+
+test("two views join where a pop-up split one line of the first into two garbled pieces", () => {
+  // The operator's screen, 8 Dec, word for word as OCR read it.
+  const first = [
+    "Home Assistant and Frigate run in Docker alongside", "the Claw on the same box.",
+    "So the plan is the same, jus* ~ore comfortable: this box", "v ition machine, and you", "is your CCTV and home-aut",
+    "don’t need a mini PC. When the camera arrives, give", "[The first word is 71eecaf", "Fable 5.2 Medium Auto",
+  ];
+  const second = [
+    "Recordings go on the separate USB drive, not the", "internal SSD.",
+    "Home Assistant and Frigate run in Docker alongside", "the Claw on the same box.",
+    "So the plan is the same, just more comfortable: this box", "is your CCTV and home-automation machine, and you",
+    "don’t need a mini PC. When the camera arrives, give", "you the Docker setup in one block, like the update", "commands.",
+  ];
+  const before = ["Recordings go on the separate USB drive, not the", "internal SSD."];
+  const merged = mergeFrames([[...before, ...first], second]);
+  assert.doesNotMatch(merged, /may be missing/);
+  assert.equal((merged.match(/Recordings go on/g) ?? []).length, 1);
+  assert.match(merged, /you the Docker setup in one block/);
+  assert.doesNotMatch(merged, /Fable 5\.2 Medium Auto/, "the message box at the join is dropped");
+});
+
+test("a line that lost its list number is the same line; two different numbers never are", () => {
+  // A copy of the operator's screen, 8 Dec: lines 18 to 31 of a numbered reply
+  // came back from one view as ". What I can add…", "Honestly, though…".
+  assert.equal(sameWords("18. What I can add to his code", ". What I can add to his code"), true);
+  assert.equal(sameWords("19. Honestly, though, the Claw", "Honestly, though, the Claw"), true);
+  assert.equal(sameWords("1. That's a real limit", "21. That's a real limit"), false, "different numbers, different lines");
+  const say = ["That is a real limit of how it reads", "My replies run longer than the window", "Have him read the page in the browser", "When you want it checked, paste it"];
+  const all = Array.from({ length: 24 }, (_, i) => `${i + 1}. ${say[i % 4]}`);
+  const first = [...all.slice(0, 14), "OR", "rille the", "ward"];
+  const second = [all[9], ...all.slice(10, 22).map((l) => l.replace(/^\d+/, ""))];
+  const merged = mergeFrames([first, second]).split("\n");
+  assert.ok(!merged.some((l) => /may be missing/.test(l)), "they join");
+  assert.equal(merged.length, 22, "fourteen numbered, then eight more, and the junk dropped");
 });
