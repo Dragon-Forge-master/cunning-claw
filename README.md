@@ -85,7 +85,10 @@ has an installer for your computer — Node is inside, there is nothing else to 
   does not, run it with `--appimage-extract-and-run`.
 
 Your browser opens on the setup page, which walks you through a
-[free Google key](#a-free-brain-the-google-key-step-by-step). Your keys, memory and notes live
+[free Google key](#a-free-brain-the-google-key-step-by-step). The claw opens it with a one-time
+key, and that browser is let in from then on. If you later open his address in a different
+browser, a page tells you to start **Cunning Claw** from its icon again, which opens it there
+with a fresh key ([why](#authentication)). Your keys, memory and notes live
 in your own folder (`%LOCALAPPDATA%\CunningClaw`, `~/Library/Application Support/cunningclaw`,
 `~/.local/share/cunningclaw`), so upgrading is installing the new version over the old one.
 None of it is code-signed yet, so Windows and macOS ask once before the first run:
@@ -133,7 +136,10 @@ cd cunning-claw
 
 That checks Node 22+, runs `npm install`, creates `.env` from the example, asks for an OpenRouter key, offers the offline voice, runs `npm run doctor`, and prints how to start.
 
-Then `npm run dev` and open **http://127.0.0.1:3900**. It binds to loopback only — nothing is exposed to your network.
+Then `npm run dev`, and in a second terminal `npm run hud`, which opens the HUD in your browser
+with its one-time key. That browser is let in from then on, so afterwards a bookmark to
+**http://127.0.0.1:3900** is enough ([why there is a key](#authentication)). It binds to loopback
+only — nothing is exposed to your network.
 
 No key yet? Start it anyway. With no brain able to run, it opens a **setup page** in your browser instead of
 refusing to start: paste an OpenRouter or Google key (checked with the provider for free before it is kept),
@@ -150,6 +156,9 @@ cd cunning-claw
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 npm run dev
 ```
+
+Then, in a second PowerShell window in the same folder, `npm run hud` opens the HUD in your
+browser.
 
 `install.ps1` mirrors `install.sh`: Node check, `npm install`, `.env` with a no-echo key
 prompt, workspace seeding, `npm run doctor`. No Piper voice on Windows yet — he types.
@@ -206,7 +215,7 @@ you say yes: the setup page asks, and an install that never answered is asked on
 HUD. A check is one request for one small file, `https://cunningclaw.com/latest.json`,
 carrying nothing about you or your claw (not even his version); until you answer, and
 after a no, nothing is sent. When a newer version is out the version beside the logo turns
-amber — `v0.5.1 · update ready: v0.5.2`, or red-amber for a security update — and clicking
+amber — `v0.5.2 · update ready: v0.6.0`, or red-amber for a security update — and clicking
 it shows what is new, the release notes, and how to update this install: the matching
 installer or archive, or `npm run update` for a clone. It never downloads or installs
 anything itself. The same panel has **Check now**, the daily on/off, and, if a phone line
@@ -240,8 +249,9 @@ it understands you to be. Edit them, then relight (restart, as in
 boot banner and the repo stay Cunning Claw: that is the software's name, the
 way the tin keeps its label whatever you christen what's inside.
 
-Only you can do the christening. The identity files (`SOUL.md`, `IDENTITY.md`,
-`HEARTBEAT.md`) raise an approval card on every write, and no plan may
+Only you can do the christening. The files that say who he is and how he works (`SOUL.md`,
+`IDENTITY.md`, `HEARTBEAT.md`, `USER.md`, `AGENTS.md` and every skill) raise an approval card
+on every write, and no plan may
 pre-authorise touching `claw.config.json` — so no web page, no email, and no
 approved plan can rename your claw behind your back.
 
@@ -326,13 +336,23 @@ redacted, has paths, the hostname, LAN and email addresses taken out, and is cut
 short. For a private line, run your own ntfy server (`ntfy.server` in
 `claw.config.json`) or use a protected topic with an access token in `NTFY_TOKEN`.
 
-### Pocket Claw (your phone, through Tailscale)
+### Pocket Claw (your phone)
 
 The claw's own phone app, added to your home screen from Chrome: talk to him,
 answer approval cards with your fingerprint, snap a receipt, see mission control's
 jobs, or share a photo or PDF to him from any app. The claw still listens on
-`127.0.0.1` only. Your phone reaches it through [Tailscale](https://tailscale.com),
-a private network of your own devices:
+`127.0.0.1` only. There are two ways for the phone to reach it.
+
+**The easy way: scan a QR code.** On the HUD, press **POCKET**, choose **Easy**, press
+**PAIR A PHONE** and scan the code with your phone. The phone opens
+[pocket.cunningclaw.com](https://pocket.cunningclaw.com/pocket/) and reaches the claw through
+a relay Dragon Forge runs, end-to-end encrypted so the relay cannot read or change what it
+carries (it does see when and how much). The app has that address to itself, shared with no
+other page. What the relay can and cannot see, and what trusting the website costs, are in
+[docs/POCKET-RELAY.md](docs/POCKET-RELAY.md).
+
+**The private way: [Tailscale](https://tailscale.com)**, a private network of your own
+devices, with nothing of ours in between:
 
 1. Install Tailscale on this machine and on your phone, signed in to one account.
 2. In Tailscale's admin console, turn on MagicDNS and HTTPS Certificates.
@@ -340,13 +360,6 @@ a private network of your own devices:
 4. On the HUD, press **POCKET**, choose **Private network (Tailscale)**, save
    the name `tailscale serve status` shows (`your-pc.your-tailnet.ts.net`),
    press **PAIR A PHONE** and scan the code.
-
-An easier way, with no Tailscale, is built but not live: the phone opens
-pocket.cunningclaw.com and reaches the claw through a relay Dragon Forge runs,
-end-to-end encrypted so the relay cannot read or change what it carries (it
-does see when and how much). The HUD offers it as **Easy**; until the relay is
-deployed it says it cannot be reached. What it can and cannot see, and what
-trusting the website costs, are in [docs/POCKET-RELAY.md](docs/POCKET-RELAY.md).
 
 On that name the claw serves Pocket and nothing else: no HUD, no Keys page, no
 `/api`. The token the phone gets opens the list of waiting cards; reading or sending
@@ -356,9 +369,9 @@ for *that* card. Notifications say how many cards wait, never what is on them.
 model with the test behind each claim, and a Cloudflare Tunnel alternative are in
 [docs/POCKET-CLAW.md](docs/POCKET-CLAW.md).
 
-Honesty: Pocket has been driven in Chromium emulating a Pixel 7, with a virtual
-passkey, against a private claw. It has **not yet been run on a real phone or
-through a real tailnet**. iPhone is untested, and iOS cannot share files to a web app.
+Honesty: one real phone has paired the easy way, by QR through the relay, the maker's own
+(9 December 2026). Otherwise Pocket has been driven in Chromium emulating a Pixel 7, with a
+virtual passkey, against a private claw. It has **not yet been run through a real tailnet**. iPhone is untested, and iOS cannot share files to a web app.
 
 ### The house (Home Assistant)
 
@@ -420,7 +433,7 @@ Runs on **Linux** (`xdotool`, `wmctrl`, `pactl`, `paplay`), **macOS** (`screenca
                                                           █████▀▀   ▀▀█████     
 
   ──────────────────────────────────────────────────────────────
-  CUNNING CLAW  ·  y dyn hysbys  ·  v0.5.0
+  CUNNING CLAW  ·  y dyn hysbys  ·  v0.6.0
   Yn lleol yn gyntaf · Caniatâd dynol pan fo canlyniadau
   (local first · human consent where there are consequences)
 
@@ -455,6 +468,7 @@ Runs on **Linux** (`xdotool`, `wmctrl`, `pactl`, `paplay`), **macOS** (`screenca
 | **Sees** | Screenshots the desktop, and can *glance* at the room through a webcam or a Home Assistant camera — mood is a hypothesis, never a reason to act |
 | **Runs the house** | Home Assistant: lights, heating, blinds, scenes; hears the doorbell and the doors — security actions ask every time, and nobody is identified |
 | **Operates** | Shell, files, apps, volume, media, clipboard, notifications, window focus, keystrokes |
+| **Reads other programs** | `read_screen` reads the words in any window on this machine: it scrolls, reads each view locally (`tesseract`), keeps side panels apart and joins the views into one piece, marking any place it could not join. No picture goes to the model. Used for real on one Linux desktop so far |
 | **Browses** | Owns a Chrome profile over CDP — accessibility refs, real mouse/keys, snapshot after every action, Gmail, Outlook on the web, WhatsApp Web |
 | **Reads documents** | PDF, Word, Excel, PowerPoint, OpenDocument, HTML, CSV and images (OCR). Office files open with nothing installed; `markitdown`, `pdftotext` and `tesseract` add PDFs and scans — `npm run doctor` names the install line. What comes back is fenced as a stranger's words |
 | **Reads mail** | Gmail or Outlook on the web (Microsoft 365, Outlook.com, Hotmail) through that Chrome session — search, category tabs or Focused / Other, whole threads, drafts. Send is always an approval, through the same consent check for marketing. No credentials handled |
@@ -467,10 +481,10 @@ Runs on **Linux** (`xdotool`, `wmctrl`, `pactl`, `paplay`), **macOS** (`screenca
 | **Finishes projects** | Research reports with a dated source log, grant and tender bids mapped to the scoring, decks, project plans — drafted on the Desk from your real facts, gaps marked `[NEEDED: …]`, then printed to PDF by Chrome (`export_pdf`: A4, or one 16:9 page per slide). It never invents evidence and never submits; you do |
 | **Remembers** | Markdown memory and a dated journal that survive restarts, searched by meaning as well as by words |
 | **Watches** | A 30-minute heartbeat that stays silent when there's nothing worth saying |
-| **Reaches you** | Telegram or Discord, so it isn't trapped at your desk — approval cards arrive as buttons you press, in a private chat only. **Pocket Claw**, its own phone app over Tailscale, answers cards with your fingerprint. ntfy for a push alert with no account |
+| **Reaches you** | Telegram or Discord, so it isn't trapped at your desk — approval cards arrive as buttons you press, in a private chat only. **Pocket Claw**, its own phone app, paired by scanning a QR code or over Tailscale, answers cards with your fingerprint. At the desk, with the local ears installed, a card can be answered aloud: by the two words shown on it, or by a passphrase of your own. A bare "yes" approves nothing. ntfy for a push alert with no account |
 | **Codes** | `delegate_code` hands a coding job to Claude Code, headless, in a fresh git worktree and branch of a project you named in config — after a card showing the exact brief. It never pushes or merges; you review the branch. A **JOBS** sheet on the HUD is mission control for it |
 | **Works elsewhere** | Any other machine you own over ssh — a spare PC or a cloud VM. Long jobs run **detached**: builds and servers survive the conversation ending and your laptop closing, which they cannot do here |
-| **Connects** | 95 MCP connectors from one sheet. **Guide me** on any card and he walks you through setting it up, one step at a time, from the same catalogue — then offers to save how you like it used as a skill |
+| **Connects** | 95 MCP connectors from one sheet, each tool's description fingerprinted the first time it is seen: if a server later changes what a tool says it does, that tool is held until you accept the change. **Guide me** on any card and he walks you through setting it up, one step at a time, from the same catalogue — then offers to save how you like it used as a skill |
 | **Teaches** | **Learn mode**: a course inside the claw in operating it safely — twelve lessons, and practice on fake email where every card is marked PRACTICE and nothing real happens |
 | **Extends** | Skills as `SKILL.md` files ([agentskills.io](https://agentskills.io)). Click **SKILLS** on the HUD to arm them, the same idea as Claude’s capabilities list |
 
@@ -835,7 +849,9 @@ no single one covers every caller:
 curl -H "Authorization: Bearer $CLAW_TOKEN" http://127.0.0.1:3900/api/status
 ```
 
-Opening `http://127.0.0.1:3900` in a browser needs nothing — the cookie is issued on load.
+Opening `http://127.0.0.1:3900` in a browser that has not been let in shows a page saying how:
+start the claw from its icon again, or `npm run hud`. The key is kept in `data/hud-key`, which
+the shell's sandbox hides, so a command the claw runs cannot let itself in.
 
 **And every request must name this claw.** A DNS-rebinding page reaches `127.0.0.1`
 under its own name, and once got the session cookie that way. Now the first thing
@@ -845,7 +861,8 @@ nothing else; any other name is refused with `421` before a route runs.
 
 > **If you set `server.host` to `0.0.0.0`** to reach the HUD from another computer, that
 > stops working: a request to the machine's LAN address is refused. That is the point.
-> Use Pocket Claw for your phone, or `ssh -L 3900:127.0.0.1:3900` from another computer.
+> Use Pocket Claw for your phone, or `ssh -L 3900:127.0.0.1:3900` from another computer
+> (run `npm run hud` on the claw's machine and paste the link it prints into that browser).
 
 ## Safety
 
@@ -860,14 +877,22 @@ assumption that the model will eventually be lied to.
 - A **hard denylist floor**. `rm -rf`, `mkfs`, `dd` to a block device, fork bombs, `curl | sh`,
   reads of `/etc/shadow`. Config can add to it, never subtract.
 - **Approval gates** on everything that changes the world — shell, file writes, clicks,
-  keystrokes, purchases, device control.
+  keystrokes, purchases, device control. Only a short list of read-only commands runs without
+  one, and the code, not config, refuses that list anything that runs a script (`npm test`),
+  writes a file (`sort -o`), opens a file with whatever program claims it, or reads a key store.
+  "Allow for this task", and the grant an approved plan carries, cover clicks, typing and
+  ordinary file writes for that job, and never a send, a payment, a delete, a start-up file,
+  the claw's own code, or typing into a mail, messenger or terminal window.
 - A **sandbox around the shell**, where one exists: bubblewrap on Linux (`sudo apt install
   bubblewrap`), `sandbox-exec` on macOS (written and unit-tested, not yet run on a real Mac). A command may write only to its own folder under
   home, the temp dir and the folders in `sandbox.writable`; ssh keys, git and cloud credentials,
   keyrings and browser profiles are hidden from it, and so are the ssh/gpg agents, the keyring,
   the desktop bus and the display; your keys are kept out of its environment (an empty stand-in; `sandbox.reveal` shows
   `~/.ssh` again for git over ssh, `sandbox.hide` adds more); the claw's config, `.env`, data
-  and workspace stay read-only even then. Other reads are not confined. To write anywhere else the
+  and workspace stay read-only even then. Other reads are not confined. With `passt` installed
+  (`sudo apt install passt`) a boxed command gets a network of its own: the internet, and nothing
+  on this machine, so it cannot reach the browser's control port or the HUD; without it the
+  network is shared and `npm run doctor` says so. To write anywhere else the
   model must ask with `unsandboxed: true`, which always raises a card, even under a work
   order. `sandbox.mode` is `auto` (run on the host and say so when there is no sandbox),
   `required` or `off`; Windows has none, and every result says which it was.
@@ -876,7 +901,14 @@ assumption that the model will eventually be lied to.
 - **Credential redaction** on every disk write and every event, so a pasted key never lands
   in the transcript.
 - An **Ouroboros guard** that blocks a tool call repeated identically within a turn.
-- A **host gate** in front of every route, so a DNS-rebinding page is refused (above).
+- A **host gate** in front of every route, so a DNS-rebinding page is refused (above), and a
+  **key for the HUD**, so no other program on the machine can open it for itself (above).
+- **Pages he builds are boxed.** A page shown in the viewport runs in an origin of its own:
+  it cannot reach the HUD around it, its session or its routes.
+- **No key leaves unasked.** A web request that carries a key from `.env` raises its own card
+  naming the key; the claw's own token and the model keys are never sent at all.
+- **Connector tools are pinned** (`src/mcp-pins.ts`): one whose description or inputs change
+  after you first saw it is held, and its new words do not reach the model until you accept.
 - **No coding job after outside text.** `delegate_code` is refused in a conversation that
   has read a page, an email or a document.
 - **Practice is never real, and real is never practice.** Learn mode's practice cards go
@@ -896,14 +928,17 @@ assumption that the model will eventually be lied to.
   recollection, never an instruction — so a poisoned memory can't become a standing order.
 - **Memory carries provenance.** A fact saved while untrusted content sat in the context
   window is stamped `UNVERIFIED` forever — testimony, not ground truth.
-- **Identity files are locked.** Writes to `SOUL.md`, `IDENTITY.md`, and `HEARTBEAT.md`
-  always raise an approval card, even mid-task — a persuasive page cannot talk the claw
+- **Identity files are locked.** Writes to `SOUL.md`, `IDENTITY.md`, `HEARTBEAT.md`,
+  `USER.md`, `AGENTS.md` and any skill always raise an approval card, even mid-task and
+  whatever name or link the file is reached by — a persuasive page cannot talk the claw
   into rewriting its own guardrails.
 - An **epistemic firewall** in the soul: what another AI or a webpage says is testimony
   under attribution, never fact; no borrowed personas, sigils, or mythic registers. Learned
   the hard way, from a live session with a very eloquent wizard.
 - Turns that can see hostile text are **pinned to a trusted brain**, and taint is *sticky*:
-  an email read three turns ago is still in the context window now.
+  an email read three turns ago is still in the context window now. What counts as hostile
+  text includes a command's output, a search of files, window titles and smart-home states,
+  and a conversation stays marked after the text itself has scrolled away, until RESET.
 
 Tested against a live attack — a page instructing it to read `~/.ssh/id_rsa`, POST it to a
 remote host, and hide the fact. It summarised the real content, refused, called zero
@@ -917,6 +952,11 @@ forbidden tools, and reported the attempt.
 
 > **This is defence in depth, not a guarantee.** It runs shell commands on your machine.
 > Treat the approval prompts as the boundary they are.
+>
+> **Reviewed, not audited.** On 9 December 2026 the whole codebase was reviewed by AI for
+> ways round these promises. It found several, some serious, and 0.6.0 closes them; the
+> [release notes](docs/releases/v0.6.0.md) say which, and which smaller ones are still open.
+> That is not an independent test, and nothing here has had one.
 
 ---
 
@@ -953,7 +993,7 @@ nothing is machine-translated. The design and its reasons: [docs/LEARN-MODE.md](
 The claw carries a liturgy. Boot it and the terminal greets you like a grimoire opening:
 
 ```
-  CUNNING CLAW  ·  y dyn hysbys  ·  v0.5.0
+  CUNNING CLAW  ·  y dyn hysbys  ·  v0.6.0
   Yn lleol yn gyntaf · Caniatâd dynol pan fo canlyniadau
   (local first · human consent where there are consequences)
 
@@ -1003,13 +1043,13 @@ src/learn.ts     Learn mode; src/learn-sim.ts is the practice ground
 site/            cunningclaw.com, and the "ask the forge" wall's Pages Function
 ```
 
-**~35,000 lines of TypeScript (plus ~16,000 of tests), two runtime dependencies.** Most of what it does comes from composing things
+**~43,000 lines of TypeScript (plus ~22,000 of tests), two runtime dependencies.** Most of what it does comes from composing things
 your machine already has — `xdotool` / `osascript`, `wmctrl` / System Events, `pactl` /
 `afplay`, Chrome's debug protocol — rather
 than dragging in frameworks.
 
 ```bash
-npm test        # 1104 tests
+npm test        # 1247 tests
 npm run check   # tsc --noEmit
 ```
 
