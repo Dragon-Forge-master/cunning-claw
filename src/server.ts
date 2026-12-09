@@ -1023,6 +1023,16 @@ app.post("/api/voice/sample", async (req, res) => {
 // --- Boot -------------------------------------------------------------------
 const { port, host } = config.server;
 const httpServer = app.listen(port, host, async () => {
+  // A fresh key for this run, written where the launcher and `npm run hud`
+  // read it. First thing once the port is ours: it used to be written after
+  // the voice, ears and connectors had been looked for, which can take longer
+  // than the few seconds an operator waits, and `npm run hud` straight after
+  // a restart found no key (the operator's own first try, 9 Dec 2026). Not
+  // before the port is ours, or a second copy that is about to stop on a
+  // port clash would overwrite the running claw's key with one it never
+  // knew. It is not printed: under a service this output is the system
+  // journal, which other programs on the machine can often read.
+  hudLink();
   const hb = heartbeatStatus();
   const v = await voice.detect();
   const active = catalogStatus();
@@ -1044,10 +1054,6 @@ const httpServer = app.listen(port, host, async () => {
   const mcpCount = listMcpTools().length;
   if (mcpCount) console.log(`  MCP: ${mcpCount} tool(s) registered\n`);
 
-  // A fresh key for this run, written where the launcher and `npm run hud`
-  // read it. It is not printed: under a service this output is the system
-  // journal, which other programs on the machine can often read.
-  hudLink();
   console.log("  The HUD opens with a one-time key. A browser already let in stays in; for a new one: npm run hud\n");
 
   if (tokenGenerated) {
