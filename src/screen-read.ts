@@ -490,6 +490,8 @@ export interface ReadScreenResult {
   /** Where it came from, for the fence. */
   source: string;
   frames: number;
+  /** Each scroll as measured: "notches:kept N%", with "back K" where it was stepped back. */
+  trace?: string[];
   /** Why reading stopped. */
   stopped: "one view" | "end reached" | "frame limit" | "cannot scroll here";
   error?: string;
@@ -523,6 +525,12 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
   // stepped back and read again.
   let notches = FIRST_NOTCHES;
   let stepBacks = 0;
+  // What each scroll was measured to have done, for the header. On the
+  // operator's screen (9 Dec) the fitting changed nothing: every view still
+  // met the last with no line in common, and from the text alone there was no
+  // telling whether a scroll was measured wrongly, stepped back and did not
+  // move, or was never measured. It is a fixed record of one read, not a clock.
+  const trace: string[] = [];
   let looks = 0;
   let stopped: ReadScreenResult["stopped"] = scroll === "none" ? "one view" : "frame limit";
   for (let i = 0; i < limit; i++) {
@@ -550,6 +558,7 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
     }
     if (deps.stepped && lastCols && scroll !== "none") {
       const kept = keptShare(lastCols, cols);
+      if (kept === null) trace.push(`${notches}:unmeasured`);
       if (kept !== null) {
         const fitted = Math.max(1, Math.min(MAX_NOTCHES, Math.round((0.5 * notches) / Math.max(0.05, 1 - kept))));
         if (kept < 0.25 && fitted < notches && stepBacks < MAX_STEP_BACKS) {
@@ -557,6 +566,7 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
           // the next look is the fitted step from the last view kept.
           stepBacks++;
           const back = notches - fitted;
+          trace.push(`${notches}:kept ${Math.round(kept * 100)}%, back ${back}`);
           notches = fitted;
           if (!(await deps.scroll(scroll === "up" ? "down" : "up", input.window, back))) {
             stopped = "cannot scroll here";
@@ -566,6 +576,7 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
           i--;
           continue;
         }
+        trace.push(`${notches}:kept ${Math.round(kept * 100)}%`);
         notches = fitted;
       }
     }
@@ -605,7 +616,7 @@ export async function readScreen(input: ReadScreenInput, deps: ScreenReadDeps): 
     : texts[0] ?? "";
   if (text.length > MAX_CHARS) text = (scroll === "up" ? "[… earlier text cut …]\n" + text.slice(-MAX_CHARS) : text.slice(0, MAX_CHARS) + "\n[… later text cut …]");
   const title = (await deps.activeTitle()) ?? input.window ?? "the screen";
-  return { text, source: `screen:${title.slice(0, 80)}`, frames: looks, stopped };
+  return { text, source: `screen:${title.slice(0, 80)}`, frames: looks, stopped, ...(trace.length ? { trace } : {}) };
 }
 
 /** The line the model reads above the fenced text: what was read, how, and how far to trust the letters. */
@@ -615,5 +626,6 @@ export function readScreenHeader(r: ReadScreenResult, scroll: ScrollDirection): 
     : `${r.frames} view(s), scrolling ${scroll}; ${r.stopped === "end reached" ? "the text stopped changing, so this should be all of it"
       : r.stopped === "cannot scroll here" ? "scrolling is not supported here, so this is one view only"
       : "the frame limit was reached, so there may be more: read again with a higher max_frames"}`;
-  return `[Text read off the screen by OCR (${how}). OCR can misread a letter or a symbol; quote it with care.]`;
+  const steps = r.trace?.length ? ` Scroll steps (wheel notches: share of the view kept): ${r.trace.join("; ")}.` : "";
+  return `[Text read off the screen by OCR (${how}). OCR can misread a letter or a symbol; quote it with care.${steps}]`;
 }

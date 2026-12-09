@@ -377,6 +377,10 @@ test("a scroll that moves nearly a whole view is fitted down, so every view join
   assert.deepEqual(r.text.split("\n").filter((l) => l.startsWith("Reply line")), chat, "the whole reply, once, in order");
   assert.ok(steps.includes("down 2") || steps.includes("down 3"), `the first scroll, too far, was stepped back (${steps.join(", ")})`);
   assert.ok(steps.slice(2).every((s) => !s.endsWith(" 5")), "later scrolls were fitted, not five again");
+  // The header says what each scroll was measured to do, so a read that still
+  // has gaps can be diagnosed from the paste alone.
+  assert.match(r.trace?.[0] ?? "", /^5:kept \d+%, back \d$/, "the first scroll, too far, and stepped back");
+  assert.match(readScreenHeader(r, "up"), /Scroll steps \(wheel notches: share of the view kept\): 5:kept \d+%, back \d; /);
 });
 
 test("a scroll that cannot be stepped is never stepped back", async () => {
