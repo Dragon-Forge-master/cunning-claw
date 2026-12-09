@@ -44,17 +44,25 @@ jobs:
           mkdir -p "$CLAW_DATA_DIR"
           npx tsx src/server.ts > "$RUNNER_TEMP/boot.log" 2>&1 &
           CLAW_PID=$!
+          # The HUD is given only to a browser that brings the one-time key
+          # (src/auth.ts). So: a bare request gets 401 and no cookie, and the
+          # key the claw wrote for its owner lets a browser in, which then
+          # keeps its session for the next page.
+          jar="$RUNNER_TEMP/cookies.txt"
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
-            [ "$code" = "200" ] && break
+            bare=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
+            [ "$bare" = "401" ] && [ -s "$CLAW_DATA_DIR/hud-key" ] && break
             sleep 2
           done
-          keys=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/keys || true)
+          key=$(cat "$CLAW_DATA_DIR/hud-key" 2>/dev/null || true)
+          code=$(curl -s -L -c "$jar" -b "$jar" -o /dev/null -w "%{http_code}" --max-time 5 "http://127.0.0.1:3900/?hud&key=$key" || true)
+          keys=$(curl -s -b "$jar" -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/keys || true)
+          again=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:3900/?hud&key=$key" || true)
           kill $CLAW_PID || true
           echo "--- boot log ---"
           cat "$RUNNER_TEMP/boot.log"
-          if [ "$code" != "200" ] || [ "$keys" != "200" ]; then
-            echo "Boot smoke failed: HUD=$code KEYS=$keys"
+          if [ "$bare" != "401" ] || [ "$code" != "200" ] || [ "$keys" != "200" ] || [ "$again" != "401" ]; then
+            echo "Boot smoke failed: no key=$bare (want 401), with key=$code, /keys with the session=$keys, the spent key again=$again (want 401)"
             exit 1
           fi
           echo "Boot smoke passed: the glass lit on ${{ matrix.os }}"
