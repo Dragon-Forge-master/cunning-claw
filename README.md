@@ -342,7 +342,7 @@ a private network of your own devices:
    press **PAIR A PHONE** and scan the code.
 
 An easier way, with no Tailscale, is built but not live: the phone opens
-cunningclaw.com/pocket and reaches the claw through a relay Dragon Forge runs,
+pocket.cunningclaw.com and reaches the claw through a relay Dragon Forge runs,
 end-to-end encrypted so the relay cannot read or change what it carries (it
 does see when and how much). The HUD offers it as **Easy**; until the relay is
 deployed it says it cannot be reached. What it can and cannot see, and what

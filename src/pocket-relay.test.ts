@@ -26,8 +26,8 @@ import { createRelayLink, parsePairLink } from "../public/pocket/relay.js";
  * two paths kept apart.
  */
 
-const APP = "https://cunningclaw.com";
-const RP = "cunningclaw.com";
+const APP = "https://pocket.cunningclaw.com";
+const RP = "pocket.cunningclaw.com";
 const TAILNET = "claw-desk.tail1a2b3c.ts.net";
 const TS = { "x-forwarded-host": TAILNET, "x-forwarded-for": "100.101.102.103", "x-forwarded-proto": "https" };
 
@@ -162,7 +162,7 @@ async function pairPhone(r: Rig, name = "Pixel 7"): Promise<RelayPhone> {
   await link.beginPairing(info);
   const opts = await api("POST", "/pair/options", { code: info.code });
   assert.equal(opts.status, 200, JSON.stringify(opts.json));
-  assert.equal(opts.json.publicKey.rp.id, RP, "the passkey belongs to cunningclaw.com");
+  assert.equal(opts.json.publicKey.rp.id, RP, "the passkey belongs to the app's own address");
   assert.equal(opts.json.publicKey.authenticatorSelection.userVerification, "required");
   const auth = softAuthenticator();
   const credential = softCreate(auth, opts.json.publicKey.challenge, { origin: APP, rpId: RP });
@@ -228,7 +228,7 @@ test("relay: the claw does not dial out until a phone is paired the easy way, an
   } finally { await r.close(); }
 });
 
-test("relay: talk, the event stream, and an approval with a fresh assertion bound to the card at cunningclaw.com's origin", async () => {
+test("relay: talk, the event stream, and an approval with a fresh assertion bound to the card at the app's own origin", async () => {
   const r = await rig();
   try {
     const ph = await pairPhone(r);
@@ -242,7 +242,7 @@ test("relay: talk, the event stream, and an approval with a fresh assertion boun
     // The spoken code belongs to the HUD's glass alone (src/approvals.ts); the phone answers with a passkey.
     assert.ok(!events.join("").includes("amber falcon"), "the HUD's spoken code is not on the phone's stream");
     // An assertion from another origin (the tailnet's, a phishing page's) is refused.
-    for (const origin of [`https://${TAILNET}`, "https://cunningclaw.com.evil.example"]) {
+    for (const origin of [`https://${TAILNET}`, "https://pocket.cunningclaw.com.evil.example", "https://cunningclaw.com"]) {
       const bad = await assertion(ph, "approve", { approvalId: "ap-1" }, { origin });
       assert.equal((await ph.api("POST", "/approvals/ap-1", { approved: true, assertion: bad })).status, 401, origin);
     }

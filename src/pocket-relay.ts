@@ -60,7 +60,7 @@ export function relayConfig(raw: { enabled?: boolean; url?: string; appOrigin?: 
   let a: URL;
   try {
     u = new URL(raw.url);
-    a = new URL(raw.appOrigin || "https://cunningclaw.com");
+    a = new URL(raw.appOrigin || "https://pocket.cunningclaw.com");
   } catch {
     return null;
   }

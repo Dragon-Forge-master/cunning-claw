@@ -2,7 +2,7 @@
 
 Pocket Claw's second way home. The first, the private network
 (docs/POCKET-CLAW.md), asks for Tailscale on the PC and on the phone. This one
-asks for nothing: open **cunningclaw.com/pocket** on the phone, scan the QR on
+asks for nothing: open **pocket.cunningclaw.com** on the phone, scan the QR on
 the HUD, touch the fingerprint sensor. It works from anywhere, because both
 ends dial *out* to a relay that Dragon Forge runs, and the relay carries an
 end-to-end encrypted channel it cannot read or forge.
@@ -37,7 +37,7 @@ are run again through the relay.
 | Pairing code, 18 random bytes (144 bits), one use, five minutes | the claw's memory, as a hash and a psk | the HUD's QR (in the link's `#fragment`), the phone. **Never the relay.** |
 | Phone static key, P-256 | the phone's IndexedDB; the private half is generated non-extractable | public half: the claw (`devices.json`, `relayKey`) |
 | Phone relay token, 32 random bytes | the phone's IndexedDB | the relay, in each hello. The claw keeps only its hash |
-| Passkey (WebAuthn, relying party `cunningclaw.com`) | the phone's authenticator | the claw keeps the public key, as for a tailnet phone |
+| Passkey (WebAuthn, relying party `pocket.cunningclaw.com`) | the phone's authenticator | the claw keeps the public key, as for a tailnet phone |
 
 A relay phone has **no device token and no cookie**. It is known by the
 static key its channel proved; `findDevice` refuses relay devices on the
@@ -46,7 +46,7 @@ tailnet name, and a tailnet device is never matched through the relay.
 ## The QR
 
 ```
-https://cunningclaw.com/pocket/#pair=<code>&room=<room id>&ck=<claw key fingerprint>&relay=wss://pocket-relay.cunningclaw.com
+https://pocket.cunningclaw.com/pocket/#pair=<code>&room=<room id>&ck=<claw key fingerprint>&relay=wss://pocket-relay.cunningclaw.com
 ```
 
 Everything is in the fragment, which a browser never sends to a server, and
@@ -181,15 +181,19 @@ direction, then a new session.
 and `{"t":"cancel","id":n}`; the claw answers `{"t":"res","id","status","type","body"}`,
 or for a stream (the event feed) `head`, `data`…, `end`. Only `/pocket/api/`
 paths are dispatched, at most 16 at once per channel. The bridge sets the
-request's Host and Origin to the app's (`cunningclaw.com`) and puts the
+request's Host and Origin to the app's (`pocket.cunningclaw.com`) and puts the
 channel's proven identity where the host gate's verdict would go; nothing a
 request carries can set either.
 
 ## WebAuthn through the relay
 
-The app is served from `https://cunningclaw.com/pocket/`, so its passkeys
-belong to relying party `cunningclaw.com` and its assertions carry origin
-`https://cunningclaw.com` (`pocket.relay.appOrigin`). The claw checks them
+The app is served from `https://pocket.cunningclaw.com/pocket/`, an address
+it shares with no other page, so its passkeys belong to relying party
+`pocket.cunningclaw.com` and its assertions carry origin
+`https://pocket.cunningclaw.com` (`pocket.relay.appOrigin`). It was first a
+folder of the main site; a browser keeps stored keys and passkeys by address,
+not by folder, so every page of the marketing site could have reached them
+(security review, 9 December 2026), and it was moved before any phone paired. The claw checks them
 against that origin **only for a request that arrived on a relay channel**,
 and only for a device paired through the relay; a tailnet phone's
 assertions are still checked against its tailnet origin. A pairing code is
@@ -265,7 +269,7 @@ and a code cannot cross from one path to the other*; *e2e: an expired, reused
 or wrong pairing code fails the handshake*.
 
 **A compromised website.** This is the real cost of the easy way. The phone
-app is JavaScript that `cunningclaw.com` serves; whoever controls what that
+app is JavaScript that `pocket.cunningclaw.com` serves; whoever controls what that
 site serves to your phone controls the app on it. A malicious app could read
 everything you read in it, use the phone's non-extractable key (it cannot
 copy it out, but it can use it while open), and show you one card while
@@ -318,7 +322,7 @@ is*; *relay: switched off, or with no URL, there is no relay pairing and no
 dialling out*.
 
 ```json
-"pocket": { "relay": { "enabled": true, "url": "wss://pocket-relay.cunningclaw.com", "appOrigin": "https://cunningclaw.com" } }
+"pocket": { "relay": { "enabled": true, "url": "wss://pocket-relay.cunningclaw.com", "appOrigin": "https://pocket.cunningclaw.com" } }
 ```
 
 Push still goes from the claw to the phone's push service directly (RFC

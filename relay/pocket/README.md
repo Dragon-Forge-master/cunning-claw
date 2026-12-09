@@ -72,7 +72,7 @@ creates anything until you run it; it has not been run yet.
      <https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/>
 4. **No secrets.** There is no `wrangler secret put` step. `ALLOWED_ORIGINS`
    in `wrangler.toml` is the only setting: the pages a browser may connect
-   from (`https://cunningclaw.com`).
+   from (`https://pocket.cunningclaw.com`).
 5. **Check it:**
 
    ```bash

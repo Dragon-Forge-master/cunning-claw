@@ -4,7 +4,7 @@
 //
 // Two ways home, one app. On the claw's own tailnet name the page talks to
 // the claw with fetch and EventSource, and the device token lives in an
-// HttpOnly cookie the page never sees. Served from cunningclaw.com it talks
+// HttpOnly cookie the page never sees. Served from pocket.cunningclaw.com it talks
 // through Dragon Forge's relay instead (relay.js): the same requests and the
 // same event feed, inside an end-to-end encrypted channel, and the phone is
 // known by a key the page can use but never read. Everything above `api()`
@@ -14,7 +14,7 @@ import { createRelayLink, idbStore, parsePairLink } from "./relay.js";
 const $ = (id) => document.getElementById(id);
 const VIEWS = ["pair", "gone", "talk", "approvals", "share", "receipt", "jobs", "phone"];
 const state = { me: null, unlocked: false, approvals: new Map(), jobs: new Map(), events: null, claw: null, toolLine: null, shared: [], receipt: null };
-/** Served from cunningclaw.com (site/pocket/), not by a claw: the relay is the only way home. */
+/** Served from pocket.cunningclaw.com (site-pocket/pocket/), not by a claw: the relay is the only way home. */
 const SITE = document.querySelector('meta[name="pocket-home"]')?.getAttribute("content") === "site";
 /** The relay link, when this phone reaches its claw through the relay. */
 let relay = null;

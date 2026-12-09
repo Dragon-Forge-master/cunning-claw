@@ -61,4 +61,4 @@ namespace_id = "7301"
 [vars]
 # Pages a browser may connect from. Browsers always send Origin on a WebSocket;
 # the claw sends none. Comma-separated.
-ALLOWED_ORIGINS = "https://cunningclaw.com"
+ALLOWED_ORIGINS = "https://pocket.cunningclaw.com"

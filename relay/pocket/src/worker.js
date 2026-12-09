@@ -27,7 +27,7 @@ function json(status, body) {
 }
 
 function allowedOrigins(env) {
-  return String(env.ALLOWED_ORIGINS || "https://cunningclaw.com").split(",").map((s) => s.trim()).filter(Boolean);
+  return String(env.ALLOWED_ORIGINS || "https://pocket.cunningclaw.com").split(",").map((s) => s.trim()).filter(Boolean);
 }
 
 export default {

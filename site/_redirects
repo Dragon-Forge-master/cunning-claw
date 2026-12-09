@@ -1,0 +1,2 @@
+/pocket https://pocket.cunningclaw.com/pocket/ 302
+/pocket/* https://pocket.cunningclaw.com/pocket/:splat 302

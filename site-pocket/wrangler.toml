@@ -1,0 +1,9 @@
+# Cloudflare Pages config for pocket.cunningclaw.com, the phone app's own
+# address, deployed from this folder with
+#   npx wrangler pages deploy . --project-name=cunningclaw-pocket
+# No database, no secrets: static files and one function (functions/pocket/share.js).
+# This file is uploaded with the site and can be read at /wrangler.toml.
+
+name = "cunningclaw-pocket"
+pages_build_output_dir = "."
+compatibility_date = "2026-11-01"

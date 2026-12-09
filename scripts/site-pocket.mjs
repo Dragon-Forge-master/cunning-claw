@@ -1,16 +1,16 @@
-// Copies the phone app from public/pocket/ into site/pocket/, so
-// cunningclaw.com serves the very files a claw serves on the tailnet.
+// Copies the phone app from public/pocket/ into site-pocket/pocket/, so
+// pocket.cunningclaw.com serves the very files a claw serves on the tailnet.
 //
-//   npm run site:pocket      (then `wrangler pages deploy` from site/ as usual)
+//   npm run site:pocket      (then `wrangler pages deploy` from site-pocket/; see its README)
 //
 // One file differs, by one line: the site's index.html says it is the site
 // (<meta name="pocket-home" content="site">), which tells pocket.js that the
 // relay is its only way home. One file is added: release.json, naming the
 // claw version the copy was made from and the SHA-256 of every file served,
-// so anyone can check what cunningclaw.com serves against a tagged release
+// so anyone can check what pocket.cunningclaw.com serves against a tagged release
 // (docs/POCKET-RELAY.md, "A compromised website"). Everything else is byte
 // for byte the same,
-// and src/site-pocket.test.ts fails if site/pocket/ drifts from this output —
+// and src/site-pocket.test.ts fails if site-pocket/pocket/ drifts from this output —
 // so a change to the phone app cannot reach the website unreviewed, and the
 // website cannot carry a phone app the repository does not.
 import crypto from "node:crypto";
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const SOURCE = path.join(ROOT, "public", "pocket");
-export const TARGET = path.join(ROOT, "site", "pocket");
+export const TARGET = path.join(ROOT, "site-pocket", "pocket");
 export const SITE_MARK = '  <meta name="pocket-home" content="site">\n';
 
 function walk(dir, base = dir) {
@@ -52,7 +52,7 @@ export function buildSitePocket(source = SOURCE) {
   return files;
 }
 
-/** Every file under site/pocket/, as path → bytes. */
+/** Every file under site-pocket/pocket/, as path → bytes. */
 export function readSitePocket(target = TARGET) {
   const files = new Map();
   if (!fs.existsSync(target)) return files;
@@ -68,5 +68,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, bytes);
   }
-  console.log(`site/pocket/: ${want.size} files from public/pocket/`);
+  console.log(`site-pocket/pocket/: ${want.size} files from public/pocket/`);
 }

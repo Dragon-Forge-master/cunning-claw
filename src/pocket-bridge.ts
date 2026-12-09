@@ -13,7 +13,7 @@ import type { RelayLocals } from "./pocket.js";
  * push are Pocket's own code on both paths, and a fix to one is a fix to both.
  *
  * What the bridge sets, and the tailnet path's host gate would otherwise
- * decide: res.locals.pocket — the app's host and origin (cunningclaw.com),
+ * decide: res.locals.pocket — the app's host and origin (pocket.cunningclaw.com),
  * and `relay`, naming the channel and the key it proved. Nothing a request
  * carries can set those. The Origin header is set here too, to the app's
  * origin, so Pocket's same-origin check holds as written: a request on the

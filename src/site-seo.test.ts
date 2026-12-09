@@ -294,6 +294,8 @@ test("seo: the pages lead to each other, and no link on them or on the map point
   const check = (from: string, href: string, self: string) => {
     const [p, hash] = href.split("#");
     const target = p === "" ? self : fileOf(p);
+    // The phone app lives at its own address; the site's /pocket/ sends people on to it.
+    if (target === "pocket/index.html") return void assert.match(site("_redirects"), /^\/pocket\/\* https:\/\/pocket\.cunningclaw\.com\//m, `${from}: ${href} is not redirected`);
     assert.ok(inSite(target), `${from}: ${href} leads to no page`);
     if (hash && target !== "pocket/index.html") assert.ok(ids(target).has(hash), `${from}: ${href} names an anchor ${target} does not have`);
   };

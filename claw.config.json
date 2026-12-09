@@ -60,7 +60,7 @@
     "relay": {
       "enabled": true,
       "url": "wss://pocket-relay.cunningclaw.com",
-      "appOrigin": "https://cunningclaw.com"
+      "appOrigin": "https://pocket.cunningclaw.com"
     }
   },
   "voice": {

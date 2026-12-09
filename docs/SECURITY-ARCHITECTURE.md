@@ -857,7 +857,7 @@ nothing, rather than guessing.
 ### 5.8 Pocket through the relay: a way home that Dragon Forge carries but cannot read
 
 The private network (5.2) asks for Tailscale on both ends. The second way asks
-for nothing: the phone opens `cunningclaw.com/pocket`, scans the HUD's QR and
+for nothing: the phone opens `pocket.cunningclaw.com`, scans the HUD's QR and
 pairs, and both ends dial *out* to a relay Dragon Forge runs on Cloudflare
 (`relay/pocket/`: a Worker, and one Durable Object per claw holding that
 claw's WebSockets). The specification is `docs/POCKET-RELAY.md`; this is the
@@ -869,7 +869,7 @@ tailnet name uses (`src/pocket-bridge.ts`), so the lock levels, the fresh
 assertion per card, revoke, receipts, shares and counts-only push are the
 same code, and their tests run again through the relay (*relay: talk, the
 event stream, and an approval with a fresh assertion bound to the card at
-cunningclaw.com's origin*, *relay: the lock levels hold through the relay
+the app's own origin*, *relay: the lock levels hold through the relay
 exactly as on the tailnet*, *relay: push for a relay phone is sent by the
 claw itself, and says how many, never what*). No port is opened on the
 operator's machine, and the claw dials out only once a phone is paired this
@@ -910,8 +910,9 @@ to strangers for a while, never to its claw or its phones*). These rules are
 `relay/pocket/src/room.js`, and the tests run that file.
 
 **WebAuthn and the two paths.** A relay phone's passkey belongs to relying
-party `cunningclaw.com`, and the claw checks assertions against origin
-`https://cunningclaw.com` only on a relay channel, only for a device paired
+party `pocket.cunningclaw.com` (the app's own address, shared with no other
+page), and the claw checks assertions against origin
+`https://pocket.cunningclaw.com` only on a relay channel, only for a device paired
 through the relay. A relay phone has no token and cannot be used on the
 tailnet name; a tailnet phone cannot be used through the relay; a code is
 minted for one path and cannot be spent on the other (*relay: a relay phone
