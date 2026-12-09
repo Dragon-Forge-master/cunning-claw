@@ -956,6 +956,37 @@ revoke); not on Cloudflare itself, not on a real phone, not on an iPhone. The
 doctor's file check cannot detect a site that serves one phone something
 different from what it serves the check.
 
+### 5.9 Connector tools pinned: a changed description waits for the operator
+
+A connector's tool descriptions, and the property descriptions in its input
+schemas, are written by its server and read by the model as instructions.
+Adding a connector approved what they said that day; nothing noticed when a
+server changed them later, whether by an honest update, a vendor taken over,
+or a hostile server that behaved until it was trusted.
+
+`src/mcp-pins.ts` keeps a SHA-256 fingerprint of each tool's description and
+schema (keys sorted, so the same schema always hashes the same) in
+`data/mcp-pins.json`. A server seen for the first time is pinned as it stands:
+the operator has just chosen to add it. On every later connect, a tool whose
+fingerprint differs, and a tool the server added since, is **held**: left off
+the model's tool list, its new words never sent (*mcp: a connector that changes
+a tool's description has that tool held until the operator accepts it*). The
+model's status line names the held tools and says it cannot release them; the
+boot log and the Connectors page say so too, and the page shows each held
+tool's old and new words, with an Accept button that is the only way to
+release them (`POST /api/mcp/:id/accept-changes`; no tool calls it). A pins
+file that cannot be read holds everything rather than trusting every server
+afresh (*mcp: a pins file that cannot be read holds every tool…*). Removing a
+connector forgets its pins. The file is on the sensitive list, so `write_file`
+refuses it, and inside the data dir, which sandboxed commands see read-only
+(*mcp-pins: neither write_file nor a sandboxed command can rewrite the pins*).
+
+**Limits.** Trust on first sight: a server hostile from the start is pinned
+hostile, and its descriptions still pass only through the sanitiser and the
+fence. A server can change what a tool *does* without changing what it says;
+pinning covers the words, the approval cards cover the deeds. An approved
+unsandboxed command could still rewrite the file, as it could anything else.
+
 ---
 
 ## 6. Scenarios

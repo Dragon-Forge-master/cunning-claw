@@ -515,6 +515,14 @@ main { display: flex; flex: 1; gap: 14px; min-height: 0; position: relative; }
 .mcp-row .c-name { color: var(--cyan); letter-spacing: 0.5px; }
 .mcp-row .c-blurb { display: block; color: var(--cyan-dim); font-size: 10px; margin-top: 2px; }
 .mcp-row .c-type { color: var(--cyan-dim); }
+/* A connector's tools that changed since approval: old and new words, side by side in time. */
+.mcp-held {
+  border-left: 2px solid var(--amber); margin: 0 8px 10px; padding: 6px 10px;
+  font-size: 11px; color: var(--cyan-dim);
+}
+.mcp-held p { margin: 4px 0; overflow-wrap: anywhere; }
+.mcp-held-item { margin-top: 8px; }
+.mcp-held-item strong { color: var(--amber); font-weight: normal; letter-spacing: 0.5px; }
 .mcp-status { display: flex; align-items: center; gap: 8px; font-size: 11px; }
 .mcp-status.ok { color: var(--cyan-dim); }
 .mcp-status.warn { color: var(--amber); }

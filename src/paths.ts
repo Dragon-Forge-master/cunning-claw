@@ -96,6 +96,9 @@ const SENSITIVE: RegExp[] = [
 /** Absolute paths this install creates, computed once. */
 const SENSITIVE_PREFIXES = [
   path.join(DATA_DIR, "mcp-oauth.json"),
+  // Which connector tool descriptions the operator approved (mcp-pins.ts). Not
+  // a secret, but rewriting it would release a changed description unseen.
+  path.join(DATA_DIR, "mcp-pins.json"),
   path.join(DATA_DIR, "history.json"),
   path.join(DATA_DIR, "memory.json"),
   path.join(DATA_DIR, "remote-jobs.json"),
