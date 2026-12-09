@@ -308,3 +308,14 @@ export function groupSafeText(text: string, host = os.hostname()): string {
   if (host && host.length >= 3) t = t.split(host).join("[this machine]");
   return t;
 }
+
+/**
+ * A card's detail cut to what a phone message holds, and saying so. The cut
+ * used to be silent: a command padded past the limit showed its harmless
+ * start on the phone, and the button approved the whole of it (security
+ * review, 9 Dec 2026). Used by both phone lines, after redaction.
+ */
+export function cutForCard(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max)}\n… NOT ALL SHOWN: ${text.length - max} more characters. Read the whole card on the HUD before you answer.`;
+}

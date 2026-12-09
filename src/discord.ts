@@ -24,7 +24,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, addressed, config } from "./config.js";
-import { groupSafeText, redact } from "./redact.js";
+import { cutForCard, groupSafeText, redact } from "./redact.js";
 import type { AgentEvents } from "./agent.js";
 import { runTurn } from "./agent.js";
 import { systemStatusText } from "./tools.js";
@@ -147,7 +147,7 @@ export function approvalCardPayload(id: string, summary: string, detail: string)
   const head = redact(String(summary ?? "")).slice(0, 150);
   // A ``` inside the detail would close our fence and let the rest render as
   // markdown; three quotes read the same to a human and close nothing.
-  const body = redact(String(detail ?? "")).replace(/```/g, "'''").slice(0, 1700);
+  const body = cutForCard(redact(String(detail ?? "")).replace(/```/g, "'''"), 1700);
   return {
     content: `⚠ **APPROVAL REQUIRED** — ${head}\n\`\`\`\n${body}\n\`\`\``,
     components: [
