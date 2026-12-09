@@ -194,6 +194,28 @@ test("a task grant never covers a file that runs later: dotfiles and the claw's 
   assert.equal(grantCoversWrite(path.join(home, "Documents/report.txt"), false), false, "no grant, no cover");
 });
 
+test("a command that runs a script, opens a file, writes one or reads a key store always asks", async () => {
+  // Security review, 9 Dec 2026: each of these was "auto". The patterns are
+  // the shipped ones plus the two this commit took out, so the test shows the
+  // code refusing them whatever an install's own config still says.
+  const { autoApproves } = await import("./tools.js");
+  const { config } = await import("./config.js");
+  const pats = [...config.commandPolicy.autoApprovePatterns, "^npm (test|run test|ls|outdated|view)( |$)", "^xdg-open .*"];
+  for (const c of [
+    "npm test", "npm run test", "npm test --prefix /tmp/x", "xdg-open /tmp/x.desktop",
+    "sort -o /home/u/.bashrc /tmp/x", "sort --output=/tmp/y x", "uniq /tmp/in /home/u/.profile", "tree -o /tmp/out",
+    "git log --output=/tmp/x", "git diff --no-index --output=/tmp/x a b", "git -c core.pager=sh log",
+    "find . -fprint0 /tmp/x", "file -C -m /tmp/x",
+    "cat .env", "cat ~/.ssh/id_ed25519", "head -5 /home/u/.aws/credentials",
+    "pactl load-module module-native-protocol-tcp auth-anonymous=1",
+  ]) {
+    assert.equal(autoApproves(c, pats), false, c);
+  }
+  for (const c of ["npm ls", "npm --version", "sort names.txt", "uniq names.txt", "uniq -c names.txt", "git log --oneline -5", "pactl list sinks", "cat notes.md", "file photo.jpg", "tree -L 2"]) {
+    assert.equal(autoApproves(c, pats), true, c);
+  }
+});
+
 test("look is on the roster and does not take a device path from the model", () => {
   const look = toolDefinitions.find((t) => t.name === "look");
   assert.ok(look);

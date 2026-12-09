@@ -1605,7 +1605,41 @@ export function autoApproves(command: string, patterns: readonly string[]): bool
   if (/\bfind\b[^|]*\s-(delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b/.test(c)) return false;
   const stages = c.split("|").map((s) => s.trim());
   if (stages.some((s) => !s)) return false;
+  if (stages.some(neverAuto)) return false;
   return stages.every((s) => patterns.some((p) => new RegExp(p).test(s)));
+}
+
+/**
+ * One stage of a command that asks whatever the patterns say. The patterns
+ * name commands that only read; each of these is a way such a command does
+ * more (security review, 9 Dec 2026):
+ *  - it runs a script the claw may have just written. "npm test" was on the
+ *    shipped list, and package.json in a free-write folder decides what that
+ *    runs: write the file, run the test, and any shell at all had run with
+ *    no card and past every pattern on the floor. The same for anything
+ *    that opens a file with whatever program claims it.
+ *  - it writes a file without a ">": sort -o, uniq IN OUT, tree -o,
+ *    git --output, find -fprint0, file -C.
+ *  - it reads a key store. Without the sandbox "cat .env" put every key in
+ *    the model's context; the box hides them, the host does not.
+ *  - it changes the machine: pactl load-module opens the sound server.
+ */
+function neverAuto(stage: string): boolean {
+  const words = stage.split(/\s+/);
+  const cmd = path.basename(words[0] ?? "");
+  const args = words.slice(1);
+  const has = (re: RegExp): boolean => args.some((a) => re.test(a));
+  if (/^(npm|pnpm|yarn|npx|bun)$/.test(cmd) && !has(/^(--version|-v|ls|outdated|view)$/)) return true;
+  if (/^(xdg-open|open|start|gio)$/.test(cmd)) return true;
+  if (cmd === "sort" && has(/^(-[a-zA-Z]*o|--output(=|$))/)) return true;
+  if (cmd === "tree" && has(/^(-o|--output)/)) return true;
+  if (cmd === "git" && has(/^(--output(=|$)|-c$|--config-env|--ext-diff$|--textconv$|--exec-path=|-C$)/)) return true;
+  if (cmd === "find" && has(/^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/)) return true;
+  if (cmd === "file" && has(/^-[a-zA-Z]*[Cm]|^--(compile|magic-file)/)) return true;
+  if (cmd === "uniq" && args.filter((a) => !a.startsWith("-")).length > 1) return true;
+  if (cmd === "pactl" && !/^(list|info|stat|get-\S+)$/.test(args.find((a) => !a.startsWith("-")) ?? "")) return true;
+  if (args.some((a) => !a.startsWith("-") && isSensitivePath(a.replace(/^~(?=\/|$)/, os.homedir())))) return true;
+  return false;
 }
 
 /**
