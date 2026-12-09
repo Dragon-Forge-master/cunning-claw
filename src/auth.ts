@@ -200,13 +200,28 @@ function keyMatches(candidate: unknown): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-const NEEDS_KEY_PAGE = `<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+/** Where this system keeps the thing an owner clicks to start the claw. */
+function whereTheIconIs(platform: string = process.platform): string {
+  if (platform === "win32") return "Open the Start menu and choose <b>Cunning Claw</b>.";
+  if (platform === "darwin") return "Open <b>Cunning Claw</b> from your Applications folder.";
+  return "Open <b>Cunning Claw</b> from your applications menu, or double-click its launcher.";
+}
+
+/**
+ * What a browser with no session is shown. Its reader is an owner who has
+ * done nothing wrong (a new browser, cleared history) and may never have
+ * seen a terminal, so the first thing it says is where to click on this
+ * system; the terminal line is for an install run from its folder.
+ */
+export function needsKeyPage(platform: string = process.platform): string {
+  return `<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cunning Claw</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:15vh auto;padding:0 1rem;background:#0b1220;color:#e6edf7">
 <h1 style="font-size:1.3rem">This browser has not been let in yet</h1>
-<p>The HUD opens with a one-time key, so that no other program on this computer can open it for itself.</p>
-<p>Start Cunning Claw from its launcher again and it will open here with the key. From a terminal, in the claw's folder:</p>
-<pre style="background:#131c2e;padding:.8rem;border-radius:6px">npm run hud</pre>
-<p>You only do this once for each browser.</p></body></html>`;
+<p>Cunning Claw is running. It opens with a one-time key, so that no other program on this computer can open it for itself.</p>
+<p><b>To come in:</b> ${whereTheIconIs(platform)} It is already running, so that only opens this page again with the key.</p>
+<p>You do this once for each browser. After that, this address works by itself.</p>
+<p style="color:#9fb0c8;font-size:.9rem">Running it from its folder instead? In a terminal there: <code style="background:#131c2e;padding:.15rem .4rem;border-radius:4px">npm run hud</code></p></body></html>`;
+}
 
 /**
  * The door to every HUD page. True when the browser may have the page. When
@@ -230,7 +245,7 @@ export function admitToHud(req: Request, res: Response): boolean {
     res.redirect(302, `${req.path}${q ? `?${q}` : ""}`);
     return false;
   }
-  res.status(401).type("html").set("Cache-Control", "no-store").send(NEEDS_KEY_PAGE);
+  res.status(401).type("html").set("Cache-Control", "no-store").send(needsKeyPage());
   return false;
 }
 

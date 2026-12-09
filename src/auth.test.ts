@@ -149,3 +149,15 @@ test("the key file is what the launcher and npm run hud read, and it is private"
   assert.equal(new URL(viaFile ?? "http://x/").searchParams.get("key"), new URL(link).searchParams.get("key"));
   assert.equal(fs.statSync(HUD_KEY_FILE).mode & 0o077, 0);
 });
+
+test("the page a new browser meets says where to click on this system, before any terminal", async () => {
+  const { needsKeyPage } = await import("./auth.js");
+  assert.match(needsKeyPage("win32"), /Start menu/);
+  assert.match(needsKeyPage("darwin"), /Applications folder/);
+  assert.match(needsKeyPage("linux"), /applications menu/);
+  for (const os of ["win32", "darwin", "linux"]) {
+    const page = needsKeyPage(os);
+    assert.ok(page.indexOf("To come in") < page.indexOf("npm run hud"), `${os}: the click comes first`);
+    assert.doesNotMatch(page, /<script/i, "nothing runs on this page");
+  }
+});

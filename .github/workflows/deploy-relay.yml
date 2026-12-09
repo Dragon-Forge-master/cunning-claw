@@ -1,0 +1,52 @@
+name: Publish the Pocket relay
+
+# The relay Worker at pocket-relay.cunningclaw.com (relay/pocket/). Published
+# from main only, after the relay's tests, and only when relay/pocket/
+# changes: a deploy drops the phones' connections, which they then remake.
+#
+# Needs two repository secrets, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+on:
+  push:
+    branches: [main]
+    paths:
+      - relay/pocket/**
+      - .github/workflows/deploy-relay.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-relay
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The relay's tests, which run its real code
+        run: npx tsx --import ./scripts/test-env.mjs --test src/pocket-relay.test.ts src/pocket-relay-room.test.ts src/pocket-e2e.test.ts src/site-pocket.test.ts
+      - name: Only the newest main is published
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is for $GITHUB_SHA but main is now $head. Not published; the newer run publishes."
+            exit 1
+          fi
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Not published: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets (Settings, Secrets and variables, Actions)."
+            exit 1
+          fi
+          cd relay/pocket
+          npx --yes wrangler@4.172.1 deploy
