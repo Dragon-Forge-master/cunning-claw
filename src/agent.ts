@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { addressed, config, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { memorySnapshot } from "./memory.js";
 import { executeTool, setPracticeSimulator, toolDefinitions, type ToolContext } from "./tools.js";
-import { enforceGuard, requiresTrustedBrain, isTrustedBrain, historyIsTainted, isUntrustedToolName, suggestCheapBrain, suggestCapableBrain } from "./routing.js";
+import { enforceGuard, requiresTrustedBrain, isTrustedBrain, historyIsTainted, isUntrustedToolCall, suggestCheapBrain, suggestCapableBrain } from "./routing.js";
 import { containsSecret, redactDeep, isCleanBase64, isSecretReply } from "./redact.js";
 import { clearTaskGrant } from "./consequence.js";
 import { screenOutput, raiseInjectionAlarm, clearInjectionAlarm, cardAfterInjection } from "./injection.js";
@@ -1121,7 +1121,7 @@ export async function runTurn(
           // front of anything that talks to the model, and the turn alarmed.
           const screened = screenOutput(
             await executeTool(tu.name, tu.input, ctx),
-            { unfenced: isUntrustedToolName(tu.name) },
+            { unfenced: isUntrustedToolCall(tu.name, tu.input) },
           );
           const result = screened.output;
           if (screened.flagged) raiseInjectionAlarm(screened.flagged);

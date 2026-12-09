@@ -40,7 +40,52 @@ export const UNTRUSTED_TOOLS = new Set([
   // reading the project's files — dependencies, fixtures, other people's
   // READMEs. The words of a model that read strangers are strangers' words.
   "code_job_report",
+  // Added after the security review of 9 Dec 2026, which ran each of these
+  // and found the turn untainted: no trusted-brain pin, no scan, no foreman
+  // refusal, though the words were a stranger's.
+  // File contents from wherever the search was pointed, a download included.
+  "grep",
+  // Window titles: a web page sets its tab's title, and so its window's.
+  "list_windows",
+  // Entity names and states: a media player's "now playing", a calendar
+  // entry, a doorbell's text are all written by someone else.
+  "home_assistant",
 ]);
+
+/**
+ * Shell commands whose output is facts about this machine and names of
+ * things on it, and nobody's prose. Everything else a command prints may be
+ * a stranger's words: "cat ~/Downloads/x.html", "git log" in a cloned
+ * repository, "curl", "unzip -l" were all read with the turn still counted
+ * clean. Names (ls, git status) are let through on purpose: they are short,
+ * and tainting every "ls" would taint every conversation, which is the same
+ * as tainting none.
+ */
+const PLAIN_FACTS = /^(ls|pwd|date|whoami|hostname|uname|df|du|free|uptime|which|where|mkdir|touch|stat|wc|basename|dirname|readlink|lsblk|sensors|true|cd)$/;
+const VERSION_ONLY = /^(node|npm|npx|git|python3?|py|ffmpeg|gh|tesseract)$/;
+
+export function commandPrintsOthersWords(command: unknown): boolean {
+  const c = String(command ?? "").trim();
+  if (!c) return false;
+  // One judgement per stage of a chain or a pipe; any stage that can print
+  // prose makes the whole output prose.
+  for (const stage of c.split(/\|\||&&|[;|&\n]/).map((x) => x.trim()).filter(Boolean)) {
+    const words = stage.split(/\s+/);
+    const cmd = (words[0] ?? "").replace(/^.*\//, "");
+    const args = words.slice(1);
+    if (PLAIN_FACTS.test(cmd)) continue;
+    if (VERSION_ONLY.test(cmd) && args.length === 1 && /^(--version|-v|-V)$/.test(args[0])) continue;
+    if (cmd === "git" && /^(status|branch|remote)$/.test(args[0] ?? "")) continue;
+    return true;
+  }
+  return false;
+}
+
+/** The tool call, not only its name: run_command depends on what it runs. */
+export function isUntrustedToolCall(name: string, input: unknown): boolean {
+  if (isUntrustedToolName(name)) return true;
+  return name === "run_command" && commandPrintsOthersWords((input as { command?: unknown } | null | undefined)?.command);
+}
 
 /**
  * Any tool from a third-party MCP server returns bytes that server controls,
@@ -119,7 +164,7 @@ export function historyIsTainted(messages: Anthropic.MessageParam[]): boolean {
       continue;
     }
     for (const block of m.content as any[]) {
-      if (block.type === "tool_use" && isUntrustedToolName(block.name)) return true;
+      if (block.type === "tool_use" && isUntrustedToolCall(block.name, block.input)) return true;
       if (block.type === "image") return true; // vision needs a capable brain anyway
       if (block.type === "tool_result") {
         const body = typeof block.content === "string"

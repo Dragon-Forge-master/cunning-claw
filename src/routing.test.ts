@@ -261,3 +261,19 @@ test("the guard forces the cheapest trusted brain, not the first one listed", as
   const forced = enforceGuard(cheapBrain(), { required: true, reason: "test" } as any);
   assert.equal(forced.spec.id, picked.id, "enforceGuard uses it");
 });
+
+test("a command that prints prose taints the turn; one that prints facts about the machine does not", async () => {
+  const { commandPrintsOthersWords, isUntrustedToolCall, historyIsTainted } = await import("./routing.js");
+  // Security review, 9 Dec 2026: each of these was read with the turn still counted clean.
+  for (const c of ["cat ~/Downloads/x.html", "git log", "git show HEAD", "head -5 README.md", "unzip -l a.zip", "curl https://example.com", "ls && cat notes.md", "ls | xargs cat", "npm view left-pad", "python3 x.py"]) {
+    assert.equal(commandPrintsOthersWords(c), true, c);
+  }
+  for (const c of ["ls -la", "pwd", "git status", "df -h", "node --version", "mkdir -p out && ls out", "date"]) {
+    assert.equal(commandPrintsOthersWords(c), false, c);
+  }
+  for (const name of ["grep", "list_windows", "home_assistant"]) assert.equal(isUntrustedToolCall(name, {}), true, name);
+  assert.equal(isUntrustedToolCall("run_command", { command: "ls" }), false);
+  const turn = (command: string) => [{ role: "assistant", content: [{ type: "tool_use", id: "t1", name: "run_command", input: { command } }] }] as any;
+  assert.equal(historyIsTainted(turn("cat ~/Downloads/page.html")), true);
+  assert.equal(historyIsTainted(turn("ls -la")), false);
+});

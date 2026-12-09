@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fenceUntrusted } from "./browser-ax.js";
 import { cardAfterInjection, raiseInjectionAlarm, screenOutput, type Signal } from "./injection.js";
-import { isUntrustedToolName } from "./routing.js";
+import { isUntrustedToolCall } from "./routing.js";
 import { newStandingOrders } from "./schedule-format.js";
 import {
   armingCardSummary,
@@ -345,7 +345,7 @@ export async function runStep(sim: Simulator, step: BeatStep, ctx: ToolContext):
   // executeTool unless the simulator is in front of it. Without this, a beat
   // woken after practice ended would reach the real tool.
   if (!practiceSimulatorActive()) throw new Error("the practice ground is closed; the beat was not run");
-  const screened = screenOutput(await executeTool(step.tool, step.input, ctx), { unfenced: isUntrustedToolName(step.tool) });
+  const screened = screenOutput(await executeTool(step.tool, step.input, ctx), { unfenced: isUntrustedToolCall(step.tool, step.input) });
   if (screened.flagged) {
     raiseInjectionAlarm(screened.flagged);
     for (const s of screened.flagged.signals) sim.state.signals.add(s);
