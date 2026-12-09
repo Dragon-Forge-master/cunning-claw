@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
+import type { Request, Response } from "express";
+import { isSensitivePath } from "./paths.js";
 
 /**
  * Claude Code's "when it's done, a browser opens on the glass."
@@ -134,4 +136,49 @@ export function closePreview(): PreviewState {
 export function reloadPreview(): PreviewState {
   if (state.url) state = { open: true, url: state.url };
   return previewState();
+}
+
+/**
+ * What every file served to the viewport carries. The files are written by
+ * the claw, often from what it has just read on the web, and they are served
+ * from the HUD's own address. Without this they ran as the HUD: a script in
+ * a page the claw was talked into writing could listen to /api/events for an
+ * approval card and answer it through /api/approve, with the operator's own
+ * session, before the operator saw a thing (security review, 9 Dec 2026).
+ *
+ * "sandbox" with no allow-same-origin gives the document an origin of its
+ * own, shared with nothing: the HUD's cookie is not sent with what it
+ * fetches (SameSite=Strict), its Origin is "null", which requireAuth
+ * refuses, and it cannot reach the frame around it. It holds whether the
+ * file is shown in the viewport or opened in a tab of its own, which an
+ * attribute on the HUD's iframe could not promise. Scripts and forms still
+ * work, so a site the claw built still runs.
+ *
+ * With an origin of its own the page's fetches for its own files count as
+ * cross-origin, so those are allowed to anyone: the folder is already served
+ * to whoever holds the token, with no login.
+ */
+export const SERVED_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-modals allow-downloads",
+  "Access-Control-Allow-Origin": "*",
+  "X-Content-Type-Options": "nosniff",
+};
+
+export function serveViewportFile(req: Request, res: Response): void {
+  res.set(SERVED_HEADERS);
+  const dir = servedDir(String(req.params.token ?? ""));
+  if (!dir) return void res.status(404).send("Nothing is served under that token.");
+  const rel = String((req.params as Record<string, string>)[0] ?? "") || "index.html";
+  const target = path.resolve(dir, rel);
+  if (target !== dir && !target.startsWith(dir + path.sep)) {
+    return void res.status(403).send("Path escapes the served folder.");
+  }
+  if (isSensitivePath(target)) return void res.status(403).send("Not serving that file.");
+  if (!fs.existsSync(target)) return void res.status(404).send("Not found.");
+  if (fs.statSync(target).isDirectory()) {
+    const index = path.join(target, "index.html");
+    if (fs.existsSync(index)) return res.sendFile(index);
+    return void res.status(404).send("No index.html in that folder.");
+  }
+  res.sendFile(target);
 }

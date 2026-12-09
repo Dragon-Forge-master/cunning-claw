@@ -43,7 +43,7 @@ import { startNtfy, sendApprovalAlert, approvalSettled as ntfySettled, ntfyStatu
 import { startHomeWatch, homeWatchStatus } from "./home-events.js";
 import { describeVisitor } from "./home-vision.js";
 import { inRange as receiptsInRange, loadLedger as loadReceipts, toCsv as receiptsCsv } from "./receipts.js";
-import { openPreview, closePreview, reloadPreview, previewState, servedDir } from "./preview.js";
+import { openPreview, closePreview, reloadPreview, previewState, serveViewportFile } from "./preview.js";
 import fs from "node:fs";
 import { collapseHome, isSensitivePath } from "./paths.js";
 import { listKeys, setKey, deleteKey, checkKey } from "./keys.js";
@@ -869,26 +869,11 @@ app.get("/api/status", async (_req, res) => {
 /**
  * Read-only static serving for the viewport — only directories the preview
  * tool explicitly registered, loopback-only like everything else, no auth
- * because the viewport iframe cannot send headers. Traversal is walled and
- * the sensitive-path denylist applies file by file.
+ * because the viewport iframe cannot send headers. Traversal is walled, the
+ * sensitive-path denylist applies file by file, and every answer is boxed
+ * out of the HUD's origin (serveViewportFile in preview.ts says why).
  */
-app.get("/served/:token/*", (req, res) => {
-  const dir = servedDir(String(req.params.token ?? ""));
-  if (!dir) return res.status(404).send("Nothing is served under that token.");
-  const rel = String((req.params as Record<string, string>)[0] ?? "") || "index.html";
-  const target = path.resolve(dir, rel);
-  if (target !== dir && !target.startsWith(dir + path.sep)) {
-    return res.status(403).send("Path escapes the served folder.");
-  }
-  if (isSensitivePath(target)) return res.status(403).send("Not serving that file.");
-  if (!fs.existsSync(target)) return res.status(404).send("Not found.");
-  if (fs.statSync(target).isDirectory()) {
-    const index = path.join(target, "index.html");
-    if (fs.existsSync(index)) return res.sendFile(index);
-    return res.status(404).send("No index.html in that folder.");
-  }
-  res.sendFile(target);
-});
+app.get("/served/:token/*", serveViewportFile);
 
 app.post("/api/preview", (req, res) => {
   const action = String(req.body?.action ?? "open");
