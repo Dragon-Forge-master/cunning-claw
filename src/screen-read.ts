@@ -224,7 +224,12 @@ function seamAcrossStrays(prev: string[], next: string[]): { dropPrev: number; s
       // number is on one line only, so it cannot pull the join to an earlier
       // copy of a sentence the way an unnumbered line could.
       const numberedAnchor = /^\W*\d/.test(next[j]);
-      if (prev.length - p > 4 || exact + close < 4) continue;
+      // A short overlap is enough when it is three lines word for word and
+      // runs to the very end of what was read: with the scroll fitted to the
+      // window, the views share five or six lines, and a pop-up over two of
+      // them left three (the operator's screen, 9 Dec).
+      const shortButSure = exact >= 3 && p === prev.length;
+      if (prev.length - p > 4 || (exact + close < 4 && !shortButSure)) continue;
       if (exact < 2 && !(numberedAnchor && exact >= 1 && close >= 4)) continue;
       if (!best || exact > best.exact) best = { dropPrev: prev.length - p, skipNext: q, exact };
     }

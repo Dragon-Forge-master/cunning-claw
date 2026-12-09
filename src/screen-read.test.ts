@@ -395,3 +395,19 @@ test("a scroll that cannot be stepped is never stepped back", async () => {
   });
   assert.ok(steps.every((s) => s === "up"), "a page scroll (macOS) goes one way only");
 });
+
+test("a short overlap joins when three of its lines agree word for word to the end, pop-up clutter between them", () => {
+  // The operator's screen, 9 December, word for word: the one join of eleven
+  // that failed once the scroll was fitted. A selection pop-up sat over the
+  // bottom of the upper view and broke two of the five shared lines.
+  const upper = ["Say \u201cmerge it\u201d and I\u2019ll merge it. Then", "merge it", "D DO D", "Pushed main >", "The diagnostic is merged and pushed", "to main as", "The full suite", "passed on main b v re | pushed: 1202", "tests, 0 failures."];
+  const lower = ["ob", "Cunning Claw repo access **+", "Pushed main >", "The diagnostic is merged and pushed", "to main as c795e81. The full suite", "passed on main before | pushed: 1202", "tests, 0 failures.", "Run this on your machine:", "cd ~/cunning-claw && git pull"];
+  const merged = mergeFrames([upper, lower]).split("\n");
+  assert.ok(!merged.some((l) => /may be missing/.test(l)), "they join");
+  assert.equal(merged.filter((l) => l === "Pushed main >").length, 1, "the shared lines once");
+  assert.equal(merged.filter((l) => l === "tests, 0 failures.").length, 1);
+  assert.ok(merged.includes("Run this on your machine:") && merged.includes("merge it"), "nothing either side is lost");
+  assert.ok(!merged.includes("Cunning Claw repo access **+"), "the header between them is dropped");
+  // Two lines in common is still not enough, and three that stop short of the end are not either.
+  assert.equal(seam(["alpha line one here", "Pushed main >", "tests, 0 failures."], ["Pushed main >", "something else entirely", "tests, 0 failures.", "more text"]), null);
+});
