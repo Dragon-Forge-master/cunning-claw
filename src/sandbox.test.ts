@@ -540,3 +540,108 @@ test("bubblewrap really refuses a hidden agent socket and drops env secrets", { 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- A network of its own ------------------------------------------------------
+
+test("with pasta proved to work, a boxed command with the network runs inside it, with its own name lookup", async () => {
+  const { decide, sandboxSettings, ownNetArgs, cardNote } = await import("./sandbox.js");
+  const base = {
+    unsandboxed: false, writes: { writable: ["/tmp/x"], readOnly: [], skipped: [], cwdNote: "" },
+    shell: "/bin/sh", command: "curl https://example.com", home: "/home/owner",
+    resolv: { file: "/tmp/cunningclaw-net/resolv.conf", over: "/run/systemd/resolve/stub-resolv.conf" },
+  };
+  const on = { engine: "bwrap" as const, why: "", fix: "", ownNet: true };
+  const p = decide({ ...base, settings: sandboxSettings({}), detection: on });
+  assert.equal(p.kind, "sandboxed");
+  if (p.kind !== "sandboxed") return;
+  assert.equal(p.file, "pasta");
+  assert.deepEqual(p.args.slice(0, ownNetArgs().length), ownNetArgs());
+  // Each flag is one the operator's machine showed to be needed (ownNetArgs).
+  for (const pair of [["-T", "none"], ["-U", "none"], ["-t", "none"], ["-u", "none"]]) {
+    const i = p.args.indexOf(pair[0]);
+    assert.equal(p.args[i + 1], pair[1], pair.join(" "));
+  }
+  assert.ok(p.args.includes("--no-map-gw"));
+  assert.equal(p.args[ownNetArgs().length], "bwrap", "bubblewrap runs inside the network, not beside it");
+  assert.ok(!p.args.includes("--unshare-net"), "the network it is in is already its own");
+  const at = p.args.indexOf("/tmp/cunningclaw-net/resolv.conf");
+  assert.deepEqual(p.args.slice(at - 1, at + 2), ["--ro-bind", "/tmp/cunningclaw-net/resolv.conf", "/run/systemd/resolve/stub-resolv.conf"]);
+  assert.match(p.label, /not this computer's own services/);
+  assert.match(cardNote(p, "/home/owner"), /not to this computer's own services/);
+
+  // Each way it is NOT used leaves plain bubblewrap, and says "network on" and no more.
+  const plain = [
+    decide({ ...base, settings: sandboxSettings({}), detection: { engine: "bwrap", why: "", fix: "", ownNet: false, ownNetWhy: "pasta is not installed" } }),
+    decide({ ...base, settings: sandboxSettings({ isolateLocal: false }), detection: on }),
+    decide({ ...base, resolv: undefined, settings: sandboxSettings({}), detection: on }),
+  ];
+  for (const q of plain) {
+    assert.equal(q.kind === "sandboxed" && q.file, "bwrap");
+    assert.doesNotMatch(q.kind === "sandboxed" ? q.label : "", /own services/);
+  }
+  // Network off is bubblewrap's own --unshare-net, with or without pasta.
+  const off = decide({ ...base, settings: sandboxSettings({ network: false }), detection: on });
+  assert.ok(off.kind === "sandboxed" && off.file === "bwrap" && off.args.includes("--unshare-net"));
+});
+
+test("pasta is found and proved before it is relied on, and the doctor warns when the network is shared", async () => {
+  const { detectEngine: det, sandboxDoctor, stripNetNoise, sandboxSettings, DEFAULT_BOX_DNS } = await import("./sandbox.js");
+  const deps = (bins: string[], failing: string[] = []) => ({
+    host: () => "linux" as const,
+    hasBin: async (b: string) => bins.includes(b),
+    probe: async (file: string) => (failing.includes(file) ? "it hung" : null),
+  });
+  assert.equal((await det(deps(["bwrap", "pasta"]))).ownNet, true);
+  const none = await det(deps(["bwrap"]));
+  assert.equal(none.engine, "bwrap");
+  assert.equal(none.ownNet, false);
+  assert.match(none.ownNetWhy ?? "", /sudo apt install passt/);
+  const broken = await det(deps(["bwrap", "pasta"], ["pasta"]));
+  assert.equal(broken.engine, "bwrap", "a pasta that cannot start costs the own network, not the sandbox");
+  assert.equal(broken.ownNet, false);
+  assert.match((await sandboxDoctor(deps(["bwrap"]))).line, /SHARED with this computer.*sudo apt install passt/);
+  assert.equal((await sandboxDoctor(deps(["bwrap"]))).status, "warn");
+  assert.match((await sandboxDoctor(deps(["bwrap", "pasta"]))).line, /kept off this computer's own services/);
+  assert.equal(stripNetNoise("No routable interface for IPv6: IPv6 is disabled\nCouldn't get any nameserver address\nreal error\n"), "real error\n");
+  assert.deepEqual(sandboxSettings({}).dns, DEFAULT_BOX_DNS);
+  assert.deepEqual(sandboxSettings({ dns: ["9.9.9.9", "not an address", "8.8.8.8; rm"] }).dns, ["9.9.9.9"]);
+});
+
+test("a refused connection to this computer is explained as the sandbox, not a dead server", async () => {
+  const { explainSandboxFailure, decide, sandboxSettings } = await import("./sandbox.js");
+  const p = decide({
+    settings: sandboxSettings({}), detection: { engine: "bwrap", why: "", fix: "", ownNet: true }, unsandboxed: false,
+    writes: { writable: [], readOnly: [], skipped: [], cwdNote: "" }, shell: "/bin/sh", command: "curl localhost:3000", home: "/home/owner",
+    resolv: { file: "/tmp/r", over: "/etc/resolv.conf" },
+  });
+  assert.match(explainSandboxFailure("curl: (7) Failed to connect to localhost port 3000: Connection refused", p), /network of its own/);
+  assert.equal(explainSandboxFailure("curl: (6) Could not resolve host: example.invalid", p), "");
+});
+
+test("pasta really keeps a boxed command off this machine's own ports", { skip: live.ownNet ? false : `no usable pasta: ${live.ownNetWhy ?? live.why}` }, async () => {
+  const { ownNetArgs, boxResolv, DEFAULT_BOX_DNS } = await import("./sandbox.js");
+  const http = await import("node:http");
+  const server = http.createServer((_q, r) => r.end("the operator's own service")).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+  try {
+    const probe = `node -e "fetch('http://127.0.0.1:${port}/').then(r=>r.text()).then(t=>console.log('REACHED',t),e=>console.log('BLOCKED'))"`;
+    const args = (network: "shared" | "own") => {
+      const inner = bwrapArgs({ writable: [], readOnly: [], network: true, resolv: network === "own" ? boxResolv(DEFAULT_BOX_DNS) : undefined, shell: "/bin/sh", command: probe });
+      return network === "own" ? { file: "pasta", argv: [...ownNetArgs(), "bwrap", ...inner] } : { file: "bwrap", argv: inner };
+    };
+    const shared = args("shared");
+    const own = args("own");
+    // The hole, shown first: plain bubblewrap with the network reaches it.
+    assert.match((await execFileAsync(shared.file, shared.argv, { timeout: 20000 })).stdout, /REACHED the operator's own service/);
+    // And closed.
+    const out = await execFileAsync(own.file, own.argv, { timeout: 20000, killSignal: "SIGKILL" });
+    assert.match(out.stdout, /BLOCKED/);
+    assert.doesNotMatch(out.stdout, /the operator's own service/);
+    // The command's own exit status comes back through pasta.
+    const failed = await execFileAsync("pasta", [...ownNetArgs(), "bwrap", ...bwrapArgs({ writable: [], readOnly: [], network: true, shell: "/bin/sh", command: "exit 7" })], { timeout: 20000, killSignal: "SIGKILL" }).then(() => 0, (e) => e.code);
+    assert.equal(failed, 7);
+  } finally {
+    server.close();
+  }
+});

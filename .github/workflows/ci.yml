@@ -27,6 +27,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: The sandbox's two engines, so its live tests run and are not skipped
+        # bubblewrap is the box; pasta (the passt package) gives a boxed
+        # command a network of its own. The tests that use them say in the
+        # log when they were skipped and why, so a runner that cannot run
+        # them is visible, not silently green.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap passt
       - name: Typecheck
         run: npm run check
       - name: Test

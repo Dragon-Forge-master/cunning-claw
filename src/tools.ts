@@ -1917,14 +1917,23 @@ async function execIn(command: string, cwd: string, box?: sandbox.Plan): Promise
   for (;;) {
     try {
       const { stdout, stderr } = box?.kind === "sandboxed"
-        ? await execFileAsync(box.file, box.args, { cwd, timeout: config.commandPolicy.timeoutMs, maxBuffer: 1024 * 1024, ...(box.env ? { env: box.env } : {}) })
+        ? await execFileAsync(box.file, box.args, {
+          cwd, timeout: config.commandPolicy.timeoutMs, maxBuffer: 1024 * 1024, ...(box.env ? { env: box.env } : {}),
+          // With a network of its own the process we hold is pasta, which
+          // carries the box's traffic; a timeout must end it for certain, and
+          // --die-with-parent then takes the command with it.
+          ...(box.ownNet ? { killSignal: "SIGKILL" as const } : {}),
+        })
         : await execAsync(command, {
           cwd,
           timeout: config.commandPolicy.timeoutMs,
           maxBuffer: 1024 * 1024,
           shell: shellPath,
         });
-      const out = [stdout && `stdout:\n${stdout}`, stderr && `stderr:\n${stderr}`]
+      // pasta, which gives the box its own network, says the same two things
+      // on every run; they are not the command's words.
+      const errText = box?.kind === "sandboxed" && box.ownNet ? sandbox.stripNetNoise(stderr) : stderr;
+      const out = [stdout && `stdout:\n${stdout}`, errText && `stderr:\n${errText}`]
         .filter(Boolean)
         .join("\n");
       return `(cwd ${cwd})\n` + clipMiddle(out || "(no output)", 20000);

@@ -7,6 +7,7 @@ import { config, CONFIG_FILE, DATA_DIR, HOME_ROOT, INSTALLED, ROOT } from "./con
 import { cunningclawMcpPath } from "./mcp-config.js";
 import { collapseHome, PROFILE_DIR } from "./paths.js";
 import { hasBin, host, type Host } from "./platform.js";
+import { privateTmp } from "./private-tmp.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -48,7 +49,18 @@ export interface SandboxSettings {
   hide: string[];
   /** DEFAULT_HIDDEN entries to show again (e.g. "~/.ssh" for git over ssh). The claw's own secrets cannot be revealed. */
   reveal: string[];
+  /**
+   * Whether a boxed command with the network is kept off this machine's own
+   * services (ownNetArgs). On unless set false; it needs `pasta`, and without
+   * it the network is shared as before and the doctor says so.
+   */
+  isolateLocal: boolean;
+  /** The name servers a boxed command uses when isolated; it cannot reach the machine's own resolver. */
+  dns: string[];
 }
+
+/** Public resolvers, used inside the box only: Cloudflare and Quad9. */
+export const DEFAULT_BOX_DNS = ["1.1.1.1", "9.9.9.9"];
 
 /**
  * The claw's own working folders, plus the two caches that `npm install` and
@@ -66,7 +78,11 @@ export function sandboxSettings(raw: unknown = (config as { sandbox?: unknown })
     ? s.writable.filter((p): p is string => typeof p === "string")
     : DEFAULT_WRITABLE;
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : []);
-  return { mode, network: s.network !== false, writable, hide: strings(s.hide), reveal: strings(s.reveal) };
+  const dns = strings(s.dns).filter((a) => /^\d{1,3}(\.\d{1,3}){3}$/.test(a));
+  return {
+    mode, network: s.network !== false, writable, hide: strings(s.hide), reveal: strings(s.reveal),
+    isolateLocal: s.isolateLocal !== false, dns: dns.length ? dns : DEFAULT_BOX_DNS,
+  };
 }
 
 /**
@@ -403,8 +419,45 @@ export interface BoxSpec {
   /** Secret paths replaced by empty stand-ins. Absent = none (the engine probe). */
   hidden?: { dirs: readonly string[]; files: readonly string[] };
   network: boolean;
+  /** A name-lookup file for the box and the file it stands in for, when the box has a network of its own. */
+  resolv?: { file: string; over: string };
   shell: string;
   command: string;
+}
+
+/**
+ * A network of its own for a boxed command: the internet, and nothing on
+ * this machine.
+ *
+ * bubblewrap either shares the host's network or gives none. Shared, a boxed
+ * command can open any port this machine listens on, and two of those are
+ * the keys to everything the box exists to withhold: Chrome's DevTools port,
+ * which has no password and drives the profile signed in to the operator's
+ * mail, and the HUD (security review, 9 Dec 2026). `pasta` (the passt
+ * package) runs the command in a network namespace whose traffic it carries
+ * out through ordinary sockets of its own, so the internet works, while the
+ * namespace's loopback is its own and reaches nothing here.
+ *
+ * Each flag was settled by running it on the operator's Ubuntu 24.04 machine
+ * on 9 December 2026, with a listener on 127.0.0.1 and the HUD up:
+ *  - with pasta's defaults the box reached the listener (200): it forwards
+ *    the host's listening ports into the namespace unless told not to. With
+ *    -T none -U none (namespace to host) and -t none -u none (host to
+ *    namespace) the listener and the HUD both gave 000.
+ *  - --no-map-gw stops the gateway's address standing in for this machine.
+ *  - names: the host's resolver is 127.0.0.53, which the box rightly cannot
+ *    reach, and neither --dns-forward nor the router's address worked there.
+ *    A resolv.conf naming public resolvers, bound over the real one, did
+ *    (https://example.com gave 200). So the box looks names up with
+ *    sandbox.dns, and does not know the tailnet's or the LAN's own names.
+ */
+export function ownNetArgs(): string[] {
+  return ["--config-net", "--no-map-gw", "-T", "none", "-U", "none", "-t", "none", "-u", "none", "--quiet", "--"];
+}
+
+/** What pasta says on every run that is not the command's own output. */
+export function stripNetNoise(stderr: string): string {
+  return stderr.split("\n").filter((l) => !/^(No routable interface for IPv[46]|Couldn't get any nameserver address)/.test(l)).join("\n");
 }
 
 /**
@@ -430,6 +483,10 @@ export function bwrapArgs(o: BoxSpec): string[] {
   ];
   if (!o.network) a.push("--unshare-net");
   a.push("--ro-bind", "/", "/", "--dev", "/dev");
+  if (o.resolv) {
+    assertSafe([o.resolv.file, o.resolv.over]);
+    a.push("--ro-bind", o.resolv.file, o.resolv.over);
+  }
   for (const w of o.writable) a.push("--bind", w, w);
   // After the writable binds, so a protected path inside one wins.
   for (const r of o.readOnly) a.push("--ro-bind-try", r, r);
@@ -486,6 +543,10 @@ export interface Detection {
   why: string;
   /** The fix, or what to expect when there is none. */
   fix: string;
+  /** True when `pasta` is here and works: a boxed command can be given a network of its own. */
+  ownNet?: boolean;
+  /** Why not, when it is not, for the doctor. */
+  ownNetWhy?: string;
 }
 
 export interface DetectDeps {
@@ -502,7 +563,7 @@ export const ENGINE_NAME: Record<Engine, string> = { bwrap: "bubblewrap", "sandb
 
 async function realProbe(file: string, args: string[]): Promise<string | null> {
   try {
-    await execFileAsync(file, args, { timeout: 5000 });
+    await execFileAsync(file, args, { timeout: 5000, killSignal: "SIGKILL" });
     return null;
   } catch (err: any) {
     return String(err?.stderr || err?.message || err).trim().split("\n")[0].slice(0, 160) || "failed";
@@ -530,7 +591,15 @@ export async function detectEngine(deps: DetectDeps = realDeps): Promise<Detecti
         fix: "unprivileged user namespaces are probably switched off (on Ubuntu 24.04+, AppArmor's bwrap profile allows them); or set sandbox.mode to \"off\"",
       };
     }
-    return { engine: "bwrap", why: "", fix: "" };
+    if (!(await deps.hasBin("pasta"))) {
+      return { engine: "bwrap", why: "", fix: "", ownNet: false, ownNetWhy: "pasta is not installed (sudo apt install passt)" };
+    }
+    const netErr = await deps.probe("pasta", [...ownNetArgs(), "bwrap", ...bwrapArgs({
+      writable: [], readOnly: [], network: true, shell: "/bin/sh", command: "true",
+    })]);
+    return netErr
+      ? { engine: "bwrap", why: "", fix: "", ownNet: false, ownNetWhy: `pasta cannot start here (${netErr})` }
+      : { engine: "bwrap", why: "", fix: "", ownNet: true };
   }
   if (h === "darwin") {
     if (!(await deps.hasBin("sandbox-exec"))) return { engine: null, why: "sandbox-exec is missing from this Mac", fix: NO_FIX };
@@ -564,7 +633,7 @@ export function setDetectionForTests(d: Detection | null): void {
 // ---------------------------------------------------------------------------
 
 export type Plan =
-  | { kind: "sandboxed"; engine: Engine; file: string; args: string[]; label: string; writes: WriteSet; network: boolean; mode: SandboxMode; hidden: HiddenSet; env?: NodeJS.ProcessEnv }
+  | { kind: "sandboxed"; engine: Engine; file: string; args: string[]; label: string; writes: WriteSet; network: boolean; ownNet?: boolean; mode: SandboxMode; hidden: HiddenSet; env?: NodeJS.ProcessEnv }
   | { kind: "host"; label: string; why: string; askFirst: boolean }
   | { kind: "refuse"; text: string };
 
@@ -602,6 +671,8 @@ export function decide(o: {
   hidden?: HiddenSet;
   /** The environment the boxed command gets, secrets stripped; inherited when absent. */
   env?: NodeJS.ProcessEnv;
+  /** The box's own name-lookup file, when it is to have a network of its own (boxResolv). */
+  resolv?: { file: string; over: string };
   shell: string;
   command: string;
   home: string;
@@ -645,18 +716,26 @@ export function decide(o: {
     hidden, shell: o.shell, command: o.command,
   };
   const engine = detection.engine;
-  const args = engine === "bwrap" ? bwrapArgs(spec) : sandboxExecArgs(spec);
+  // A network of its own: only with bubblewrap, the network on, pasta proved
+  // to work here, and a lookup file to give it.
+  const ownNet = engine === "bwrap" && settings.network && settings.isolateLocal && detection.ownNet === true && !!o.resolv;
+  if (ownNet) spec.resolv = o.resolv;
+  const inner = engine === "bwrap" ? bwrapArgs(spec) : sandboxExecArgs(spec);
+  const file = ownNet ? "pasta" : engine;
+  const args = ownNet ? [...ownNetArgs(), "bwrap", ...inner] : inner;
+  const net = !settings.network ? "off" : ownNet ? "on (the internet; not this computer's own services)" : "on";
   const label =
     `[sandboxed by ${ENGINE_NAME[engine]} — writes only to: ${show(o.writes.writable, o.home) || "nowhere"}` +
-    `${o.writes.cwdNote ? ` (read-only here: ${o.writes.cwdNote})` : ""}; network ${settings.network ? "on" : "off"}` +
+    `${o.writes.cwdNote ? ` (read-only here: ${o.writes.cwdNote})` : ""}; network ${net}` +
     `${hidden.dirs.length + hidden.files.length ? "; keys and sign-ins hidden" : ""}]`;
-  return { kind: "sandboxed", engine, file: engine, args, label, writes: o.writes, network: settings.network, mode: settings.mode, hidden, env: o.env };
+  return { kind: "sandboxed", engine, file, args, label, writes: o.writes, network: settings.network, ownNet, mode: settings.mode, hidden, env: o.env };
 }
 
 /** One line for the approval card, so the operator knows what a yes lets loose. */
 export function cardNote(plan: Plan, home = os.homedir()): string {
   if (plan.kind === "sandboxed") {
-    return `\n\nRuns sandboxed (${ENGINE_NAME[plan.engine]}): it can write only to ${show(plan.writes.writable, home) || "nowhere"}; network ${plan.network ? "on" : "off"}.`;
+    const net = !plan.network ? "off" : plan.ownNet ? "on, but not to this computer's own services" : "on";
+    return `\n\nRuns sandboxed (${ENGINE_NAME[plan.engine]}): it can write only to ${show(plan.writes.writable, home) || "nowhere"}; network ${net}.`;
   }
   if (plan.kind === "host" && plan.askFirst) {
     return "\n\nRuns OUTSIDE the sandbox, directly on this machine: it can write anywhere you can.";
@@ -672,7 +751,7 @@ export function cardNote(plan: Plan, home = os.homedir()): string {
  */
 export function explainSandboxFailure(output: string, plan: Plan, home = os.homedir()): string {
   if (plan.kind !== "sandboxed") return "";
-  if (/^bwrap: |sandbox-exec: |spawn (bwrap|sandbox-exec) ENOENT/m.test(output)) {
+  if (/^bwrap: |sandbox-exec: |spawn (bwrap|sandbox-exec|pasta) ENOENT/m.test(output)) {
     return (
       "\n\n[sandbox] The sandbox itself failed to start, so the command did not run. This is the machine, " +
       "not the command. Tell the operator; `npm run doctor` names the fix."
@@ -691,6 +770,17 @@ export function explainSandboxFailure(output: string, plan: Plan, home = os.home
     return (
       `\n\n[sandbox] That looks like the sandbox refusing a write, not a fault in the command: it may write only ` +
       `to ${show(plan.writes.writable, home) || "nowhere"}${guarded}. Do not hunt for another path or a workaround. ${way}`
+    );
+  }
+  // A box with a network of its own has a loopback of its own: nothing this
+  // machine listens on is there, and a server started by an earlier command
+  // was in a different box. Said plainly, or the model goes looking for the
+  // "crashed" server.
+  if (plan.ownNet && /(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)[^\n]*(refused|unreachable)|(refused|unreachable|ECONNREFUSED)[^\n]*(127\.0\.0\.1|localhost|\[?::1\]?)/i.test(output)) {
+    return (
+      "\n\n[sandbox] That looks like the sandbox, not a dead server: a sandboxed command has a network of its own " +
+      "and cannot reach anything listening on this computer, nor a server an earlier command started. Start the " +
+      "server and test it in the same command, show a built site with the preview tool, or " + way
     );
   }
   const hiddenCount = plan.hidden.dirs.length + plan.hidden.files.length;
@@ -780,6 +870,25 @@ export function currentSandboxEnv(settings = sandboxSettings(), home = os.homedi
   return sandboxEnv(process.env, names, { keepSshAgent: sshRevealed(settings, home) });
 }
 
+/**
+ * The name-lookup file a box with its own network is given, and the file it
+ * is bound over: /etc/resolv.conf itself, or whatever it links to (on Ubuntu
+ * a file under /run/systemd/resolve). Undefined when either cannot be had,
+ * and then the box shares the network as before.
+ */
+export function boxResolv(dns: readonly string[], real: (p: string) => string | null = realOrNull): { file: string; over: string } | undefined {
+  const over = real("/etc/resolv.conf");
+  if (!over || !isSafePath(over)) return undefined;
+  try {
+    const file = path.join(privateTmp("cunningclaw-net"), "resolv.conf");
+    const body = `${dns.map((a) => `nameserver ${a}`).join("\n")}\n`;
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf-8") !== body) fs.writeFileSync(file, body, { mode: 0o644 });
+    return isSafePath(file) ? { file, over } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Decide how `command` runs from `cwd`. HARD_DENY has already run; this never relaxes it. */
 export async function prepareCommand(o: { command: string; cwd: string; shell?: string; unsandboxed: boolean }): Promise<Plan> {
   const settings = sandboxSettings();
@@ -790,7 +899,8 @@ export async function prepareCommand(o: { command: string; cwd: string; shell?: 
   const hidden = detection.engine ? currentHidden(settings, home) : undefined;
   const env = detection.engine ? currentSandboxEnv(settings, home).env : undefined;
   const shell = o.shell && isSafePath(o.shell) ? o.shell : "/bin/sh";
-  return decide({ settings, detection, unsandboxed: o.unsandboxed, writes, hidden, env, shell, command: o.command, home });
+  const resolv = detection.ownNet && settings.network && settings.isolateLocal ? boxResolv(settings.dns) : undefined;
+  return decide({ settings, detection, unsandboxed: o.unsandboxed, writes, hidden, env, resolv, shell, command: o.command, home });
 }
 
 /** One clause for the model's self-knowledge. Starts the probe if nothing has yet. */
@@ -835,9 +945,17 @@ export async function sandboxDoctor(deps: DetectDeps = realDeps): Promise<{ stat
   const hiddenNote = (hiddenList.length ? `; hidden from commands: ${hiddenList.join(", ")}` : "") +
     (stripped.length ? `; kept out of their environment: ${stripped.join(", ")}` : "");
   const unhidden = h.skipped.length ? ` · could not hide: ${h.skipped.map((k) => `${k.path} (${k.why})`).join(", ")}` : "";
+  // A shared network is a warning on Linux: a boxed command can then reach
+  // the browser's control port and the HUD on this machine.
+  const shared = d.engine === "bwrap" && s.network && !(s.isolateLocal && d.ownNet);
+  const netLine = !s.network ? "off"
+    : !shared && d.engine === "bwrap" ? "on, kept off this computer's own services"
+    : d.engine !== "bwrap" ? "on"
+    : !s.isolateLocal ? "on, and SHARED with this computer (sandbox.isolateLocal is false): a boxed command can reach the browser's control port and the HUD"
+    : `on, and SHARED with this computer: a boxed command can reach the browser's control port and the HUD. Fix: ${d.ownNetWhy ?? "sudo apt install passt"}`;
   return {
-    status: refused.length || h.skipped.length ? "warn" : "ok",
+    status: refused.length || h.skipped.length || shared ? "warn" : "ok",
     line: `Shell sandbox: ${ENGINE_NAME[d.engine]} (${s.mode}) — commands write only to their own folder, ` +
-      `the temp dir and ${s.writable.join(", ") || "no other folders"}; network ${s.network ? "on" : "off"}${hiddenNote}${note}${unhidden}`,
+      `the temp dir and ${s.writable.join(", ") || "no other folders"}; network ${netLine}${hiddenNote}${note}${unhidden}`,
   };
 }
