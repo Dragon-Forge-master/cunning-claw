@@ -234,6 +234,12 @@ test("open shows documents and web pages; anything that could run, or another pr
   assert.equal(cardArgs({ a: 1 }), JSON.stringify({ a: 1 }, null, 2));
 });
 
+test("a key that sends is a key that sends, however its name is spelled", async () => {
+  const { pressSubmits } = await import("./tools.js");
+  for (const k of ["Enter", "enter", " enter", "Enter ", "RETURN", "Space", " ", "\n", "\r", "NumpadEnter"]) assert.equal(pressSubmits(k), true, JSON.stringify(k));
+  for (const k of ["Tab", "Escape", "ArrowDown", "a", "Backspace"]) assert.equal(pressSubmits(k), false, k);
+});
+
 test("look is on the roster and does not take a device path from the model", () => {
   const look = toolDefinitions.find((t) => t.name === "look");
   assert.ok(look);

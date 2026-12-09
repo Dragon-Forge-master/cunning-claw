@@ -2293,6 +2293,22 @@ export function openAsks(target: string, tainted: boolean): string {
   return "A file of this kind may be run, not shown, by the program that claims it.";
 }
 
+/**
+ * Does this key, as the browser will actually press it, send or submit?
+ * pressKey trims and lower-cases the name before pressing; the gate tested
+ * the raw string, so " enter" and "Enter " pressed Enter with no card, and
+ * with free typing before it that is a sent message (security review, 9 Dec
+ * 2026). Space is here too: on a focused Send button it is a click.
+ */
+export function pressSubmits(key: string): boolean {
+  const raw = String(key);
+  const named = raw.trim().toLowerCase();
+  if (/^(enter|return|space|numpadenter)$/.test(named)) return true;
+  // A key pressKey does not know by name is pressed by its first character's
+  // code: a bare newline, carriage return or space is Enter or Space.
+  return [10, 13, 32].includes(raw.toUpperCase().charCodeAt(0));
+}
+
 const MCP_ADD_CARD_CHARS = 1200;
 
 /** A tool call's arguments for its card: all of them, or a plain statement of how much is not shown. */
@@ -3122,7 +3138,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         return await browser.scroll({ ref: input.ref, dy: input.dy, dx: input.dx, tab: input.tab });
       case "browser_press": {
         const key = String(input.key ?? "");
-        if (browserNeedsApproval("type", key, { submit: /^(enter|return)$/i.test(key) })) {
+        if (browserNeedsApproval("type", key, { submit: pressSubmits(key) })) {
           const ok = await ctx.requestApproval("Press key in browser", key);
           if (!ok) return "The user declined the keypress.";
         }

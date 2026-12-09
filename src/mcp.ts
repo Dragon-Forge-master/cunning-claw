@@ -563,14 +563,36 @@ export function listMcpStates(): McpServerState[] {
   return states;
 }
 
-function harvestTools(cfg: McpServerConfig, result: any, into: McpTool[]): number {
+/**
+ * A tool name a server may offer: a short word of ordinary characters, and
+ * not one dressed as another server's tool. The name is the server's own
+ * choice, it is printed in mcp_status when a tool is held, and it is what
+ * pinning files a description under (security review, 9 Dec 2026):
+ *  - a "name" that was a paragraph of instructions reached the model through
+ *    the held list, unfenced, which is the one thing a hold is for stopping;
+ *  - a name beginning "mcp__" could be found by the bare-name fallback and
+ *    answer a call meant for a different server.
+ */
+export function acceptableToolName(name: unknown): name is string {
+  return typeof name === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name) && !/^mcp__/i.test(name);
+}
+
+export function harvestTools(cfg: McpServerConfig, result: any, into: McpTool[]): number {
   const allow = new Set(cfg.allow ?? []);
   const writes = new Set(cfg.writeTools ?? []);
   const reads = new Set(cfg.readTools ?? []);
   let taken = 0;
   for (const t of result?.tools ?? []) {
+    if (!acceptableToolName(t?.name)) continue;
     if (allow.size && !allow.has(t.name)) continue;
     if (into.length >= mcpConfig().maxToolsPerServer) break;
+    // One tool per name, the first. A server that listed "search" twice, once
+    // word for word as pinned and once with new words, had the name both
+    // allowed and held, and both copies went to the model: the changed
+    // description was delivered, not held. Two names that become the same
+    // local name (64 characters, "." and "-" folded) are the same case.
+    const local = localName(cfg.id, t.name);
+    if (into.some((seen) => seen.serverId === cfg.id && (seen.remoteName === t.name || seen.localName === local))) continue;
     into.push({
       serverId: cfg.id,
       remoteName: t.name,
