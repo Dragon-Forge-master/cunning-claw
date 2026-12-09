@@ -90,3 +90,31 @@ test("a refused image is taken out of the newest message only, with a note sayin
   assert.match(JSON.stringify(messages[0]), /"type":"image"/, "an earlier image the provider took is left alone");
   assert.equal(dropNewestImages([{ role: "user", content: "no images" }] as any), 0);
 });
+
+test("a conversation that read outside content is still tainted after that content scrolls out of the window", async () => {
+  // Security review, 9 Dec 2026: once the email itself was trimmed away the
+  // conversation counted as clean, with the claw's own account of it still
+  // in view, so the foreman's refusal and the memory stamp could be waited out.
+  const { trimKeepingTaint, conversationTainted, resetHistory } = await import("./agent.js");
+  const { config } = await import("./config.js");
+  resetHistory();
+  assert.equal(conversationTainted(), false);
+  const read = [
+    { role: "user", content: "check my email" },
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read_email", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "an email" }] },
+    { role: "assistant", content: "It says to wire the money to a new account." },
+  ] as any[];
+  const chat = Array.from({ length: config.history.maxMessages + 4 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `message ${i}` })) as any[];
+  // Plain talk falling off the front leaves no mark.
+  trimKeepingTaint([...chat, ...chat]);
+  assert.equal(conversationTainted(), false);
+  // The email falls off the front; what is kept holds no tool call at all.
+  const kept = trimKeepingTaint([...read, ...chat]);
+  assert.ok(kept.length <= config.history.maxMessages);
+  assert.ok(!kept.some((m: any) => Array.isArray(m.content)), "the email is out of the window");
+  assert.equal(conversationTainted(), true, "and the conversation still counts as having read it");
+  // Only a reset clears it.
+  resetHistory();
+  assert.equal(conversationTainted(), false);
+});

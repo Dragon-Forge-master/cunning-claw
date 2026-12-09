@@ -514,6 +514,53 @@ function trimHistory(messages: Msg[]): Msg[] {
 }
 
 let history: Msg[] = loadHistory();
+
+/**
+ * Has this conversation read outside content that has since been trimmed out
+ * of the window?
+ *
+ * Taint is read from the messages (historyIsTainted), and the window is the
+ * last few dozen of them. So once the email itself had scrolled off, the
+ * conversation counted as clean again, while the claw's own account of that
+ * email, written under its influence, was still in front of it: the foreman's
+ * refusal, the stamp on a saved memory and the card before a phone alert
+ * could all be waited out (security review, 9 Dec 2026). This remembers it
+ * until the conversation is reset. It is kept in a file of its own, not in
+ * the messages, which go to the model as they are.
+ *
+ * It does not pin the brain. Which brain a turn needs is still judged on the
+ * window alone (runTurn says why: an open-ended bill for an email read hours
+ * ago); this is for the gates that decide what a steered claw may do.
+ */
+const CARRIED_TAINT_FILE = path.join(DATA_DIR, "history-tainted");
+let carriedTaint = config.history.persist && fs.existsSync(CARRIED_TAINT_FILE);
+let stashedCarriedTaint = false;
+
+function setCarriedTaint(on: boolean): void {
+  if (carriedTaint === on) return;
+  carriedTaint = on;
+  if (!config.history.persist || practiceStash) return; // practice leaves no mark on disk
+  try {
+    if (on) fs.writeFileSync(CARRIED_TAINT_FILE, "1", { mode: 0o600 });
+    else fs.rmSync(CARRIED_TAINT_FILE, { force: true });
+  } catch {
+    // Held in memory for this run.
+  }
+}
+
+/** The whole conversation's taint: what is in the window, or what was. */
+export function conversationTainted(): boolean {
+  return carriedTaint || historyIsTainted(history);
+}
+
+/** Trim the stored conversation, remembering it if what falls off the front was outside content. */
+export function trimKeepingTaint(messages: Msg[]): Msg[] {
+  const kept = trimHistory(messages);
+  const dropped = messages.length - kept.length;
+  if (dropped > 0 && historyIsTainted(messages.slice(0, dropped))) setCarriedTaint(true);
+  return kept;
+}
+
 let busy = false;
 // When the last message landed — feeds the silence note in stampUserMessage.
 // Process-local on purpose: after a restart the stored stamps still carry
@@ -564,7 +611,7 @@ export function cancelTurn(reason: string): boolean {
 const spend = { usd: 0, turns: 0, cheapTurns: 0, inputTokens: 0, outputTokens: 0 };
 
 export function spendSummary() {
-  return { ...spend, tainted: historyIsTainted(history) };
+  return { ...spend, tainted: conversationTainted() };
 }
 
 export function getHistory(): Msg[] {
@@ -590,6 +637,9 @@ export function setAsideHistory(): boolean {
   if (busy || practiceStash) return false;
   practiceStash = history;
   history = [];
+  // The practice conversation starts clean, and gives the real one its mark back.
+  stashedCarriedTaint = carriedTaint;
+  carriedTaint = false;
   return true;
 }
 
@@ -598,6 +648,7 @@ export function restoreHistory(): boolean {
   if (busy) cancelTurn("practice ended");
   history = practiceStash;
   practiceStash = null;
+  carriedTaint = stashedCarriedTaint;
   saveHistory(history);
   return true;
 }
@@ -633,6 +684,8 @@ export function resetHistory(): void {
   } catch { /* an archive failure must never block the reset itself */ }
   history = [];
   saveHistory(history);
+  // A cleared conversation has read nothing.
+  setCarriedTaint(false);
   // A cleared conversation starts a fresh count: whatever it was circling on
   // is not what the next one is about.
   coherence.forgetTurnShapes();
@@ -929,7 +982,7 @@ export async function runTurn(
       return events.requestApproval(card.summary, card.detail);
     },
     emit: events.emit,
-    tainted: () => historyIsTainted(history),
+    tainted: () => conversationTainted(),
   };
 
   // Ouroboros guard (from the Quantum Coherence Kernel): an agent that retries
@@ -1181,7 +1234,7 @@ export async function runTurn(
     // world; its transcript is not needed to remember it.
     const quietBeat = opts?.kind === "heartbeat" && finalText.trim() === "HEARTBEAT_OK";
     if (quietBeat) history.length = Math.min(history.length, turnStartsAt);
-    history = trimHistory(history);
+    history = trimKeepingTaint(history);
     saveHistory(history);
     if (quietBeat) {
       events.emit("heartbeat_ok", { at: new Date().toISOString() });
