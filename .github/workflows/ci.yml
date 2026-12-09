@@ -5,6 +5,11 @@ on:
     branches: [main, launch]
   pull_request:
 
+# Every job reads the code and nothing more; the release job alone asks for
+# the right to write, where it publishes.
+permissions:
+  contents: read
+
 jobs:
   test:
     # macOS is in the matrix because the README says "linux · macOS supported"

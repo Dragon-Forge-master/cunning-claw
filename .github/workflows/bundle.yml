@@ -35,6 +35,11 @@ on:
         required: false
         default: ""
 
+# Every job reads the code and nothing more; the release job alone asks for
+# the right to write, where it publishes.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest

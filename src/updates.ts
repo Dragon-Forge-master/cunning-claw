@@ -184,6 +184,27 @@ export function trustedLink(s: unknown): string | null {
   return null;
 }
 
+/**
+ * A link a download button may carry: a file of the named version's own
+ * GitHub release and nowhere else. cunningclaw.com is where this feed comes
+ * from, so if it were also a place a download could live, whoever took the
+ * site could put their own installer behind the "security update" button on
+ * every claw that listens; the installers are not code-signed, so the
+ * operator would have nothing to tell it from ours. Publishing a release
+ * asset needs the GitHub repository as well, which is a second lock. The
+ * release notes may still be on either (trustedLink): notes are read, not run.
+ */
+export function downloadLink(s: unknown, version: string): string | null {
+  const link = trustedLink(s);
+  if (!link) return null;
+  const u = new URL(link);
+  const dir = `/Dragon-Forge-master/cunning-claw/releases/download/v${version}/`;
+  if (u.hostname !== "github.com" || !u.pathname.startsWith(dir)) return null;
+  const file = u.pathname.slice(dir.length);
+  if (!file || file.includes("/") || u.search || u.hash) return null;
+  return u.href;
+}
+
 /** C0 and C1 controls, and the bidirectional overrides that can make a line read as something it is not. */
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
 
@@ -223,8 +244,8 @@ export function validateFeed(raw: unknown): FeedCheck {
   for (const key of DOWNLOAD_KEYS) {
     const v = (r.downloads as Record<string, unknown>)[key];
     if (v === undefined) continue;
-    const link = trustedLink(v);
-    if (!link) return no(`downloads.${key} is not a link to the project's releases or cunningclaw.com`);
+    const link = downloadLink(v, r.version);
+    if (!link) return no(`downloads.${key} is not a file of this version's own GitHub release`);
     downloads[key] = link;
   }
   return { ok: true, feed: { version: r.version, date: r.date, security: r.security, summary, notes, downloads } };

@@ -479,4 +479,15 @@ export function addressed(start = false): string {
   return addressAs(config.persona.addressUserAs, start);
 }
 
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+// The data folder holds the conversation, memory, the journal and the visitor
+// log. Each is redacted by pattern only, so it still holds mail bodies and
+// file contents; on a machine whose home folders are open to other accounts
+// (many are), a 0755 data folder let any of them read the lot. Closing the
+// folder covers every file in it, and the chmod repairs an install made
+// before this. Windows keeps its own per-user permissions and ignores both.
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+try {
+  fs.chmodSync(DATA_DIR, 0o700);
+} catch {
+  // Not ours to change (a shared or read-only mount): the claw still runs.
+}

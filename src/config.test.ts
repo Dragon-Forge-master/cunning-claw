@@ -64,3 +64,20 @@ test("a second claw can run beside the first with its own state", { timeout: 60_
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the data folder is closed to every other account, an old open one included", { skip: process.platform === "win32", timeout: 60_000 }, async () => {
+  // History, memory and the journal live here. Two starts in fresh processes:
+  // one finds a folder an older version left at 0755, one finds none.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "claw-datadir-test-"));
+  const old = path.join(base, "old");
+  fs.mkdirSync(old);
+  fs.chmodSync(old, 0o755);
+  for (const dir of [old, path.join(base, "new")]) {
+    await execFileAsync("npx", ["tsx", "-e", `import("${path.join(ROOT, "src/config.js")}")`], {
+      cwd: ROOT,
+      timeout: 50_000,
+      env: { ...process.env, CLAW_DATA_DIR: dir },
+    });
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700, dir);
+  }
+});

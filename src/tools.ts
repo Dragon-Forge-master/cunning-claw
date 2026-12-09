@@ -9,6 +9,7 @@ import { config, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { remember, forget, searchMemory } from "./memory.js";
 import * as browser from "./browser.js";
 import * as desktop from "./desktop.js";
+import { privateTmp } from "./private-tmp.js";
 import * as eyes from "./eyes.js";
 import * as http from "./http.js";
 import { homeAssistantTool } from "./home.js";
@@ -1668,10 +1669,10 @@ export const SYNTHETIC_INPUT_RE =
   /\b(?:xdotool\s+(?:[^|;&]*\b)?(?:type|key|click)\b|ydotool\s+(?:type|key|click)\b|wtype\b|dotool\b|import\s+pyautogui|pyautogui\.|keyboard\.(?:write|press|send)|osascript\b[^|;&]*keystroke|tmux\s+(?:[^|;&]*\s)?send-keys\b|tmux\s+(?:[^|;&]*\s)?send\b|screen\s+[^|;&]*-X\s+stuff\b)/i;
 
 /** The desktop read_screen sees, injectable so a test can stand in for a screen and its OCR. */
-const SHOT_DIR = path.join(os.tmpdir(), "cunningclaw-read");
+const shotDir = (): string => privateTmp("cunningclaw-read");
 const realScreenReader: ScreenReadDeps = {
   capture: async (window) => {
-    const raw = path.join(SHOT_DIR, "frame.png");
+    const raw = path.join(shotDir(), "frame.png");
     const cap = await desktop.captureRaw(raw, window ? "window" : "screen", window);
     return cap.ok ? { path: raw } : { error: cap.error };
   },

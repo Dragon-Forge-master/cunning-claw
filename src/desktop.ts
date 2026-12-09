@@ -6,11 +6,13 @@ import { promisify } from "node:util";
 import { config } from "./config.js";
 import * as win from "./windows.js";
 import { hasBin, host, missing, unsupportedDesktop } from "./platform.js";
+import { privateTmp } from "./private-tmp.js";
 import { agentFromTitle, agentInTree, type Proc } from "./agent-prompt.js";
 import type { ToolResultContent } from "./tools.js";
 
 const execFileAsync = promisify(execFile);
-const TMP = path.join(os.tmpdir(), "cunningclaw-shots");
+/** Where a capture is held: a folder only this account can open (private-tmp.ts says why). */
+const tmp = (): string => privateTmp("cunningclaw-shots");
 
 async function runOsa(script: string): Promise<string> {
   if (!(await hasBin("osascript"))) throw new Error(missing("osascript"));
@@ -268,7 +270,7 @@ export async function screenshot(target: "screen" | "window" = "screen", windowN
   Promise<ToolResultContent[]> {
   if (host() === "other") return [{ type: "text", text: unsupportedDesktop() }];
 
-  fs.mkdirSync(TMP, { recursive: true });
+  const TMP = tmp();
   const raw = path.join(TMP, "raw.png");
   const out = path.join(TMP, "shot.png");
   if (fs.existsSync(out)) fs.unlinkSync(out);

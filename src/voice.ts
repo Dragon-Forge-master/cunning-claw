@@ -5,6 +5,7 @@ import path from "node:path";
 import { addressed, config, HOME_ROOT } from "./config.js";
 import { hasBin, host, missing, POWERSHELL, psArgs } from "./platform.js";
 import * as win from "./windows.js";
+import { privateTmp } from "./private-tmp.js";
 
 let enabled = config.voice.enabled;
 
@@ -469,7 +470,7 @@ function speakWithPiperFile(text: string, model: string, player: string): void {
       console.error("Voice: Piper produced no audio. Check the model file and ./setup-voice.sh.");
       return;
     }
-    const wav = path.join(os.tmpdir(), `cunningclaw-tts-${process.pid}-${Date.now()}.wav`);
+    const wav = path.join(privateTmp("cunningclaw-tts"), `${process.pid}-${Date.now()}.wav`);
     try {
       fs.writeFileSync(wav, wrapPcmToWav(pcm, piper.sampleRate));
     } catch (err) {

@@ -12,17 +12,20 @@ import {
 const GH = "https://github.com/Dragon-Forge-master/cunning-claw";
 
 function feed(over: Record<string, unknown> = {}): Record<string, unknown> {
+  // The downloads follow the version asked for, as a real feed's must: a
+  // download is only accepted from its own version's release.
+  const v = typeof over.version === "string" && /^\d+\.\d+\.\d+/.test(over.version) ? over.version : "0.5.2";
   return {
     version: "0.5.2",
     date: "2026-12-01",
     security: false,
     summary: ["Faster start-up.", "Outlook calendar."],
-    notes: `${GH}/releases/tag/v0.5.2`,
+    notes: `${GH}/releases/tag/v${v}`,
     downloads: {
-      "nsis-win-x64": `${GH}/releases/download/v0.5.2/Cunning-Claw-Setup-0.5.2.exe`,
-      "dmg-darwin-arm64": `${GH}/releases/download/v0.5.2/Cunning-Claw-0.5.2-mac-arm64.dmg`,
-      "appimage-linux-x64": `${GH}/releases/download/v0.5.2/Cunning-Claw-0.5.2-linux-x86_64.AppImage`,
-      "archive-linux-x64": `${GH}/releases/download/v0.5.2/cunningclaw-0.5.2-linux-x64.tar.gz`,
+      "nsis-win-x64": `${GH}/releases/download/v${v}/Cunning-Claw-Setup-${v}.exe`,
+      "dmg-darwin-arm64": `${GH}/releases/download/v${v}/Cunning-Claw-${v}-mac-arm64.dmg`,
+      "appimage-linux-x64": `${GH}/releases/download/v${v}/Cunning-Claw-${v}-linux-x86_64.AppImage`,
+      "archive-linux-x64": `${GH}/releases/download/v${v}/cunningclaw-${v}-linux-x64.tar.gz`,
     },
     ...over,
   };
@@ -481,4 +484,23 @@ test("each kind of install is told its own way to update, with the file for this
 test("the phone note is the version and where to look, nothing else", () => {
   assert.equal(phoneNoteText({ version: "0.5.2", security: false }), "Cunning Claw v0.5.2 is out — open the HUD to see what's new");
   assert.match(phoneNoteText({ version: "0.6.0", security: true }), /security update/);
+});
+
+test("a download is a file of that version's own GitHub release: the feed's host cannot serve one", () => {
+  const good = `${GH}/releases/download/v0.5.2/Cunning-Claw-Setup-0.5.2.exe`;
+  assert.ok(validateFeed(feed({ downloads: { "nsis-win-x64": good } })).ok);
+  for (const bad of [
+    "https://cunningclaw.com/Cunning-Claw-Setup-0.5.2.exe", // whoever holds the site holds the feed
+    `${GH}/releases/download/v0.5.1/Cunning-Claw-Setup-0.5.1.exe`, // another version's file
+    `${GH}/files/123/Cunning-Claw-Setup-0.5.2.exe`, // an issue attachment, which anyone may upload
+    `${GH}/issues/1`,
+    `${GH}/releases/download/v0.5.2/`,
+    `${GH}/releases/download/v0.5.2/a/b.exe`,
+    `${GH}/releases/download/v0.5.2/x.exe?to=elsewhere`,
+  ]) {
+    const out = validateFeed(feed({ downloads: { "nsis-win-x64": bad } }));
+    assert.ok(!out.ok, bad);
+  }
+  // The notes are read, not run, and may still be on the site.
+  assert.ok(validateFeed(feed({ notes: "https://cunningclaw.com/#new" })).ok);
 });

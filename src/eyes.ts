@@ -8,10 +8,12 @@ import { haCameraStill } from "./http.js";
 import { describeVisitor } from "./home-vision.js";
 import { cleanCaption } from "./visitor-log.js";
 import { hasBin, host, missing, type Host } from "./platform.js";
+import { privateTmp } from "./private-tmp.js";
 import type { ToolResultContent } from "./tools.js";
 
 const execFileAsync = promisify(execFile);
-const TMP = path.join(os.tmpdir(), "cunningclaw-eyes");
+/** Camera stills are held in a folder only this account can open (private-tmp.ts says why). */
+const tmp = (): string => privateTmp("cunningclaw-eyes");
 
 export type LookSource = "desk" | "house";
 
@@ -130,7 +132,7 @@ async function lookDesk(): Promise<ToolResultContent[]> {
     return [{ type: "text", text: `${missing("ffmpeg")} Needed for a webcam still.` }];
   }
 
-  fs.mkdirSync(TMP, { recursive: true });
+  const TMP = tmp();
   const raw = path.join(TMP, "desk.jpg");
   const out = path.join(TMP, "desk-out.jpg");
   for (const f of [raw, out]) if (fs.existsSync(f)) fs.unlinkSync(f);
@@ -196,7 +198,7 @@ async function lookHouse(entityId?: string): Promise<ToolResultContent[]> {
   const still = await haCameraStill(id);
   if (!still.ok) return [{ type: "text", text: still.error }];
 
-  fs.mkdirSync(TMP, { recursive: true });
+  const TMP = tmp();
   const ext = still.mediaType === "image/png" ? "png" : "jpg";
   const raw = path.join(TMP, `house.${ext}`);
   const out = path.join(TMP, `house-out.${ext}`);
