@@ -99,6 +99,10 @@ const SENSITIVE_PREFIXES = [
   // Which connector tool descriptions the operator approved (mcp-pins.ts). Not
   // a secret, but rewriting it would release a changed description unseen.
   path.join(DATA_DIR, "mcp-pins.json"),
+  // The key that lets a browser into the HUD, and the sessions it has made
+  // (auth.ts). Read by the claw's own tools, the key is the operator's seat.
+  path.join(DATA_DIR, "hud-key"),
+  path.join(DATA_DIR, "hud-sessions.json"),
   path.join(DATA_DIR, "history.json"),
   path.join(DATA_DIR, "memory.json"),
   path.join(DATA_DIR, "remote-jobs.json"),

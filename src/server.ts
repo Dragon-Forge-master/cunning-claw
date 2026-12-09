@@ -17,7 +17,7 @@ import { banner } from "./banner.js";
 import { board } from "./board.js";
 import { clearJobGrant, grantForTask } from "./consequence.js";
 import * as workorder from "./workorder.js";
-import { ensureToken, currentToken, requireAuth, issueSession } from "./auth.js";
+import { ensureToken, currentToken, requireAuth, admitToHud, hudLink, runningHudLink } from "./auth.js";
 import { loadPrefs, savePrefs } from "./hud-prefs.js";
 import { displayHistory } from "./history-view.js";
 import { connectAll as connectMcp, listMcpTools, listMcpStates, loginMcp, shutdown as shutdownMcp } from "./mcp.js";
@@ -170,30 +170,31 @@ app.use((req, res, next) =>
 // session, and says only that it is Cunning Claw and which version.
 app.get(IDENTITY_PATH, identityRoute(VERSION));
 
-// Loading the HUD hands the browser its session, so EventSource — which cannot
-// set headers — can authenticate on the stream that follows.
-app.get(["/board", "/board.html"], (_req, res) => {
-  issueSession(res);
+// A HUD page is given only to a browser that holds a session or brings the
+// one-time key (admitToHud in auth.ts says why). The session's cookie is what
+// EventSource, which cannot set headers, authenticates with afterwards.
+app.get(["/board", "/board.html"], (req, res) => {
+  if (!admitToHud(req, res)) return;
   res.sendFile(path.join(ROOT, "public", "board.html"));
 });
 
-app.get(["/docs", "/docs.html"], (_req, res) => {
-  issueSession(res);
+app.get(["/docs", "/docs.html"], (req, res) => {
+  if (!admitToHud(req, res)) return;
   res.sendFile(path.join(ROOT, "public", "docs.html"));
 });
 
-app.get(["/keys", "/keys.html"], (_req, res) => {
-  issueSession(res);
+app.get(["/keys", "/keys.html"], (req, res) => {
+  if (!admitToHud(req, res)) return;
   res.sendFile(path.join(ROOT, "public", "keys.html"));
 });
 
-app.get(["/welcome", "/welcome.html"], (_req, res) => {
-  issueSession(res);
+app.get(["/welcome", "/welcome.html"], (req, res) => {
+  if (!admitToHud(req, res)) return;
   res.sendFile(path.join(ROOT, "public", "welcome.html"));
 });
 
 app.get(["/", "/index.html"], (req, res) => {
-  issueSession(res);
+  if (!admitToHud(req, res)) return;
   // With no brain able to run, the HUD would only answer "no key". Send a new
   // owner to the page that fixes that; ?hud opens the HUD regardless.
   if (setupNeeded() && req.query.hud === undefined) return res.redirect(302, "/welcome");
@@ -1043,6 +1044,12 @@ const httpServer = app.listen(port, host, async () => {
   const mcpCount = listMcpTools().length;
   if (mcpCount) console.log(`  MCP: ${mcpCount} tool(s) registered\n`);
 
+  // A fresh key for this run, written where the launcher and `npm run hud`
+  // read it. It is not printed: under a service this output is the system
+  // journal, which other programs on the machine can often read.
+  hudLink();
+  console.log("  The HUD opens with a one-time key. A browser already let in stays in; for a new one: npm run hud\n");
+
   if (tokenGenerated) {
     console.log("  A CLAW_TOKEN was generated and written to .env (mode 600).");
     console.log("  Scripts authenticate with:  Authorization: Bearer $CLAW_TOKEN\n");
@@ -1078,14 +1085,13 @@ const httpServer = app.listen(port, host, async () => {
   updates.start();
   for (const line of bootBrainLines()) console.log(line);
   if (setupNeeded()) {
-    const url = `http://${host}:${port}/welcome`;
-    console.warn(`  ⚠ No brain can run yet. Setup is waiting at ${url}\n`);
-    openInBrowser(url);
+    console.warn(`  ⚠ No brain can run yet. Setup is waiting at http://${host}:${port}/welcome\n`);
+    openInBrowser(hudLink("/welcome"));
   } else {
     if (!brainReady()) console.warn(`  ⚠ No brain has an API key. ${missingKeyHint()}\n`);
     // Started from the double-click launcher: nobody is at a terminal to read
     // the address, so take them to the glass.
-    if (process.env.CLAW_OPEN_HUD) openInBrowser(`http://${host}:${port}/`);
+    if (process.env.CLAW_OPEN_HUD) openInBrowser(hudLink("/"));
   }
 });
 
@@ -1117,7 +1123,10 @@ async function explainPortClash(): Promise<void> {
   });
   (occupant.kind === "claw" ? console.log : console.error)(`\n${lines.map((l) => `  ${l}`).join("\n")}\n`);
   if (opened) {
-    openInBrowser(`${base}/`);
+    // The running claw's key, if this copy shares its data folder (a second
+    // double-click of the same install does); otherwise the plain address,
+    // whose page says how to get in.
+    openInBrowser(runningHudLink(base) ?? `${base}/`);
     // Long enough for the browser to be handed the address before we go.
     setTimeout(() => process.exit(0), 1500);
     return;

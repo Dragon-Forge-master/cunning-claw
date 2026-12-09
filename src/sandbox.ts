@@ -168,12 +168,20 @@ export function sessionSockets(env: NodeJS.ProcessEnv, home: string, opts: { kee
 }
 
 /**
- * The claw's own secrets: its keys, its connector sign-ins, and its Chrome
+ * The claw's own secrets: its keys, its connector sign-ins, the HUD's key, and its Chrome
  * profile (the Gmail, Outlook and WhatsApp sessions). Hidden whatever the config says —
  * `reveal` cannot reach them.
  */
 export function ownSecrets(): string[] {
-  return [path.join(HOME_ROOT, ".env"), path.join(DATA_DIR, "mcp-oauth.json"), PROFILE_DIR];
+  return [
+    path.join(HOME_ROOT, ".env"),
+    path.join(DATA_DIR, "mcp-oauth.json"),
+    // The key that lets a browser into the HUD (auth.ts). A boxed command
+    // that could read it could open the HUD for itself and approve its own
+    // cards, which is the whole of what the key is there to stop.
+    path.join(DATA_DIR, "hud-key"),
+    PROFILE_DIR,
+  ];
 }
 
 // ---------------------------------------------------------------------------

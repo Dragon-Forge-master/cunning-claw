@@ -11,6 +11,7 @@
     "check": "tsc --noEmit",
     "test": "tsx --import ./scripts/test-env.mjs --test src/*.test.ts",
     "doctor": "tsx src/doctor.ts",
+    "hud": "tsx src/hud-link.ts",
     "update": "git pull && npm install",
     "bundle": "node scripts/bundle.mjs",
     "site:pocket": "node scripts/site-pocket.mjs",

@@ -821,8 +821,13 @@ A token is generated on first run and written to `.env` (mode 600). Three checks
 no single one covers every caller:
 
 - **Bearer token** for scripts: `Authorization: Bearer $CLAW_TOKEN`
-- **A session cookie** (`HttpOnly`, `SameSite=Strict`) issued when you load the HUD —
-  `EventSource` cannot set headers, so the event stream has no other way to authenticate
+- **A session cookie** (`HttpOnly`, `SameSite=Strict`), given to a browser that opens the
+  HUD with its one-time key. The launcher opens the HUD with the key; from a terminal,
+  `npm run hud` does. A browser let in once stays in, so this is once per browser. Loading
+  the HUD's address without the key gives nothing: it used to hand out the cookie, and
+  the cookie was the token, to any program on the machine that asked. The session is a
+  random value of its own and only its hash is stored. `EventSource` cannot set headers,
+  so the event stream has no other way to authenticate
 - **An Origin check** on state-changing requests, so a page you happen to be visiting
   cannot ride that cookie
 
