@@ -28,7 +28,7 @@ export const DEFAULT_MEMORY_BODY = [
  * turn a one-shot injection into a permanent one that survives every restart.
  * They are fenced as data instead.
  */
-const AUTHORED_FILES = ["SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md", "HEARTBEAT.md"] as const;
+export const AUTHORED_FILES = ["SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md", "HEARTBEAT.md"] as const;
 const AGENT_FILES = ["MEMORY.md"] as const;
 
 export type SkillMeta = {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyCommand, isSensitivePath, resolveCommandCwd, freeWriteZone, isIdentityFile, SYNTHETIC_INPUT_RE, toolDefinitions, systemStatusText } from "./tools.js";
+import { classifyCommand, isSensitivePath, resolveCommandCwd, freeWriteZone, grantCoversWrite, isIdentityFile, isPolicyFile, SYNTHETIC_INPUT_RE, toolDefinitions, systemStatusText } from "./tools.js";
 import { ROOT } from "./config.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -153,6 +153,45 @@ test("identity files always ask: a persuasive page cannot rewrite the soul", () 
   assert.equal(isIdentityFile(path.join(ROOT, "workspace/MEMORY.md")), false);
   // A similarly named file elsewhere is not an identity file.
   assert.equal(isIdentityFile(path.join(os.homedir(), "Documents/CunningClaw/SOUL.md")), false);
+});
+
+test("every file the prompt reads as the operator's word asks, and so does a skill", () => {
+  // USER.md and AGENTS.md are rendered unfenced beside SOUL.md; a skill's
+  // SKILL.md is instructions. Each was a free write in the workspace.
+  for (const f of ["workspace/USER.md", "workspace/AGENTS.md", "workspace/skills/evil/SKILL.md", "workspace/skills/evil/LESSONS.md", "workspace/skills"]) {
+    assert.equal(isIdentityFile(path.join(ROOT, f)), true, f);
+  }
+  assert.equal(isIdentityFile(path.join(ROOT, "workspace/notes/skills.md")), false);
+  assert.equal(isIdentityFile(path.join(ROOT, "workspace/skillset/x.md")), false);
+});
+
+test("a link to a guarded file is the guarded file: the name asked for does not matter", { skip: process.platform === "win32" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-link-test-"));
+  const toConfig = path.join(dir, "c");
+  const toSoul = path.join(dir, "s");
+  const toRc = path.join(dir, "rc");
+  fs.symlinkSync(path.join(ROOT, "claw.config.json"), toConfig);
+  fs.symlinkSync(path.join(ROOT, "workspace/SOUL.md"), toSoul);
+  fs.symlinkSync(path.join(os.homedir(), ".claw-test-no-such-rc"), toRc); // does not exist: the write would create it
+  assert.equal(isPolicyFile(toConfig), true);
+  assert.equal(isIdentityFile(toSoul), true);
+  assert.equal(freeWriteZone(toConfig, true), false, "the temp folder is free; the install it points into is not");
+  assert.equal(freeWriteZone(toRc, false), false, "a link to a dotfile that is not there yet");
+  // A new file in a linked folder lands in that folder.
+  const toHome = path.join(dir, "home");
+  fs.symlinkSync(os.homedir(), toHome);
+  assert.equal(freeWriteZone(path.join(toHome, ".config", "autostart", "x.desktop"), false), false);
+  assert.equal(freeWriteZone(path.join(dir, "plain.txt"), false), true, "an ordinary temp file is still free");
+});
+
+test("a task grant never covers a file that runs later: dotfiles and the claw's own code", () => {
+  const home = os.homedir();
+  for (const f of [path.join(home, ".bashrc"), path.join(home, ".config/autostart/x.desktop"), path.join(home, ".config/systemd/user/x.service"), path.join(ROOT, "src/tools.ts"), path.join(ROOT, "public/app.js"), path.join(ROOT, "package.json")]) {
+    assert.equal(grantCoversWrite(f, true), false, f);
+  }
+  assert.equal(grantCoversWrite(path.join(home, "Documents/report.txt"), true), true, "an ordinary file is what the grant is for");
+  assert.equal(grantCoversWrite(path.join(ROOT, "workspace/notes.md"), true), true);
+  assert.equal(grantCoversWrite(path.join(home, "Documents/report.txt"), false), false, "no grant, no cover");
 });
 
 test("look is on the roster and does not take a device path from the model", () => {
