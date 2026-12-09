@@ -16,7 +16,7 @@ import { homeAssistantTool } from "./home.js";
 import * as mcp from "./mcp.js";
 import { gateUnloadedCall, keepLoaded, loadToolsResult } from "./tool-diet.js";
 import * as tax from "./tax.js";
-import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive } from "./consequence.js";
+import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, isShellWindow, opensALauncher, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive } from "./consequence.js";
 import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
@@ -1760,7 +1760,7 @@ async function relayToOperator(
   k: Keystrokes,
   input: { window?: string; asking?: string },
   ctx: ToolContext,
-): Promise<{ stop?: string; asked: boolean; title?: string | null }> {
+): Promise<{ stop?: string; asked: boolean; title?: string | null; agent?: boolean }> {
   if (k.kind === "text") {
     const flag = bypassFlag(k.text);
     if (flag) return { stop: bypassRefusal(flag), asked: false };
@@ -1771,7 +1771,8 @@ async function relayToOperator(
   const key = target.title ?? input.window ?? "";
   if (!answersPrompt(k, takePending(key))) {
     if (leavesInstructionPending(k)) notePending(key);
-    return { asked: false };
+    // An instruction for the assistant in that window, not a line for a shell.
+    return { asked: false, agent: true };
   }
   const card = relayCard({
     agent: target.agent,
@@ -3317,7 +3318,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "press_keys": {
         const relay = await relayToOperator({ kind: "keys", keys: String(input.keys) }, input, ctx);
         if (relay.stop) return relay.stop;
-        if (!relay.asked && (!taskGrantActive() || isMessengerWindow(relay.title ?? input.window))) {
+        const keysTitle = relay.title ?? input.window;
+        if (!relay.asked && (!taskGrantActive() || isMessengerWindow(keysTitle) || (!relay.agent && isShellWindow(keysTitle)) || opensALauncher(String(input.keys)))) {
           const where = input.window ? ` → window "${input.window}"` : "";
           const ok = await ctx.requestApproval("Send keystrokes to the desktop", `${input.keys}${where}`);
           if (!ok) return "The user declined the keystrokes.";
@@ -3327,7 +3329,13 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "type_on_desktop": {
         const relay = await relayToOperator({ kind: "text", text: String(input.text) }, input, ctx);
         if (relay.stop) return relay.stop;
-        if (!relay.asked && (!taskGrantActive() || isMessengerWindow(relay.title ?? input.window))) {
+        const typeTitle = relay.title ?? input.window;
+        // Text typed into a terminal is a command, and the floor applies to it
+        // as it does to run_command: what is never run is never typed either.
+        if (!relay.agent && isShellWindow(typeTitle) && classifyCommand(String(input.text)) === "deny") {
+          return "BLOCKED: that text, typed into a terminal, is a command on the destructive-command denylist. It will never be typed.";
+        }
+        if (!relay.asked && (!taskGrantActive() || isMessengerWindow(typeTitle) || (!relay.agent && isShellWindow(typeTitle)))) {
           const where = input.window ? ` → window "${input.window}"` : "";
           const ok = await ctx.requestApproval("Type into the focused window", `${input.text}${where}`);
           if (!ok) return "The user declined the input.";

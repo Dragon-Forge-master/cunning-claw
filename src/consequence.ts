@@ -144,6 +144,33 @@ export function isMessengerWindow(title: string | null | undefined): boolean {
 }
 
 /**
+ * A window where typed text is a command: a terminal, or a launcher's box.
+ * "Allow for this task" covers typing so that a form can be filled without a
+ * card a field. In a terminal the same typing, with a Return, is a shell with
+ * no sandbox and no floor: classifyCommand never sees typed text. The review
+ * of 9 Dec 2026 traced focus_window "Terminal" (never asks) then
+ * type_on_desktop "curl … | sh" running with no card under a live grant. So,
+ * like a messenger window, these ask every time, grant or no grant.
+ * The second pattern is the title a shell gives its own window: "user@host: ~".
+ */
+const SHELL_WINDOW =
+  /\b(terminal|konsole|xterm|alacritty|kitty|tilix|terminator|wezterm|iterm2?|ghostty|foot|powershell|pwsh|command prompt|cmd\.exe|windows terminal|tmux|krunner|rofi|dmenu|ulauncher|run a command|run command|spotlight)\b/i;
+const SHELL_PROMPT_TITLE = /^[\w.-]+@[\w.-]+: ?[~/]/;
+
+export function isShellWindow(title: string | null | undefined): boolean {
+  return Boolean(title && (SHELL_WINDOW.test(title) || SHELL_PROMPT_TITLE.test(title.trim())));
+}
+
+/**
+ * Keys that open a terminal or a launcher's box from anywhere, so the next
+ * thing typed is a command whatever window was in front a moment ago.
+ */
+export function opensALauncher(keys: string): boolean {
+  const k = String(keys ?? "").toLowerCase().replace(/\s+/g, "");
+  return /^(alt\+f2|ctrl\+alt\+t|super|meta|win|cmd|super\+r|win\+r|meta\+r|cmd\+space|super\+space|alt\+space|ctrl\+esc(ape)?)$/.test(k);
+}
+
+/**
  * A grant is suspended while the injection alarm is up (src/injection.ts):
  * "stop asking me about this errand" was said about the operator's errand,
  * not about whatever the page the claw just read would like done. It comes

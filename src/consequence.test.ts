@@ -109,3 +109,16 @@ test("a creating MCP tool's card states visibility, and says so when the argumen
   assert.equal(publishVisibilityNote("mcp__github__update_issue", {}), "");
   assert.equal(publishVisibilityNote("mcp__create__list_files", {}), "");
 });
+
+test("a terminal or a launcher's box is never covered by a grant: there, typing is a command", async () => {
+  const { isShellWindow, opensALauncher } = await import("./consequence.js");
+  // Security review, 9 Dec 2026: focus "Terminal", type "curl … | sh", no card under a live grant.
+  for (const t of ["Terminal", "chris@chris-Duffy: ~/cunning-claw", "Konsole", "Windows PowerShell", "Alacritty", "Run a Command", "tmux: 0:bash", "root@box:/etc"]) {
+    assert.equal(isShellWindow(t), true, t);
+  }
+  for (const t of ["Invoice 2026.xlsx — LibreOffice Calc", "Cunning Claw", "Settings", "Files", null, undefined, ""]) {
+    assert.equal(isShellWindow(t), false, String(t));
+  }
+  for (const k of ["alt+F2", "ctrl+alt+t", "super", "win+r", "cmd+space"]) assert.equal(opensALauncher(k), true, k);
+  for (const k of ["ctrl+s", "Tab", "ctrl+c", "alt+tab", "Return"]) assert.equal(opensALauncher(k), false, k);
+});
