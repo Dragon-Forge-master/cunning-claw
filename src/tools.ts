@@ -1179,7 +1179,7 @@ export const toolDefinitions: Anthropic.Tool[] = [
           enum: ["none", "up", "down"],
           description: "none (default): one view. up: back to the start. down: on to the end.",
         },
-        max_frames: { type: "number", description: `How many views at most when scrolling, 1 to ${MAX_FRAMES} (default 8)` },
+        max_frames: { type: "number", description: `How many views at most when scrolling, 1 to ${MAX_FRAMES} (default 12)` },
       },
       additionalProperties: false,
     },

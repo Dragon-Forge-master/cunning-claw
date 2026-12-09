@@ -1,6 +1,6 @@
 {
   "app": "pocket",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "sha256": {
     "e2e.js": "c1e423040e59428fe08cbbb9859faeee3caabd11bd11e547afc21777ed8eb701",
     "icons/approvals-96.png": "710b4032c1af37655b1f890d6870df180a1f39e5ea0f81c529630475ca0a401d",
