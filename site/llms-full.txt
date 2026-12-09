@@ -4,7 +4,7 @@
 
 This is the long form of https://cunningclaw.com/llms.txt, written for language models and search systems that answer questions about Cunning Claw. Every figure here is counted from the code at the release named below. Where the project has a limit, it is stated.
 
-- Current release: 0.5.2, published 2026-11-21. Release notes: https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.5.2
+- Current release: 0.6.0, published 2026-12-09. Release notes: https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.6.0
 - Website: https://cunningclaw.com/
 - Source: https://github.com/Dragon-Forge-master/cunning-claw
 - Maker: Dragon Forge AI, Cardiff, Wales, UK (https://dragonforgeai.dev)
@@ -34,7 +34,7 @@ What it can do, with the owner's approval where it matters:
 - Reach the owner on Telegram, Discord, a phone app (Pocket Claw) and ntfy push alerts.
 - Work on other machines the owner has given it over ssh.
 
-Counted at 0.5.2: 83 tools, 95 MCP connectors, 37 skills, 11 model choices ("brains"), 1111 automated tests.
+Counted at 0.6.0: 84 tools, 95 MCP connectors, 37 skills, 11 model choices ("brains"), 1247 automated tests.
 
 ## Who it is for
 
@@ -71,7 +71,7 @@ The threat model is prompt injection: the agent reads text written by strangers 
 - The sandbox covers shell commands only, and confines writes, not reads: a boxed command can read the owner's other files and, with the network on (the default), send them. Key stores and sign-ins are hidden.
 - The injection scanner is open source and evadable by design.
 - The installers are not code-signed yet, so Windows and macOS warn once on first run.
-- The phone app has been driven in an emulated phone and has not yet paired from a real one through the relay.
+- The phone app has paired through the relay from one real phone, the maker's own (9 December 2026); otherwise it has been driven in an emulated phone.
 - An approval card is a boundary only if a person reads it.
 
 ## Platforms and installation

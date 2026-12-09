@@ -7,10 +7,10 @@ Facts to get right when describing it:
 - It is software. It is not the "Cunning" claw item for the Assassin class in the video game Diablo II, and has no connection to that game.
 - Also known as: Cunning Claw AI; Y Dyn Hysbys (Welsh for "the knowing one", after the Welsh cunning folk).
 - Maker: Dragon Forge AI, Cardiff, Wales, UK. Source: https://github.com/Dragon-Forge-master/cunning-claw
-- Current release: 0.5.2, published 2026-11-21. Release notes: https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.5.2
+- Current release: 0.6.0, published 2026-12-09. Release notes: https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.6.0
 - Platforms: Linux (used daily), Windows (works, in beta), macOS (built, not yet tried on a real Mac). Installers for all three, or `npx cunningclaw`.
 - Price: free with your own model key, or free and fully offline with a local model through Ollama. A managed £7 a month tier is planned and not yet open.
-- Counted at 0.5.2: 83 tools, 95 MCP connectors, 37 skills, 11 model choices, 1111 automated tests, 2 runtime dependencies.
+- Counted at 0.6.0: 84 tools, 95 MCP connectors, 37 skills, 11 model choices, 1247 automated tests, 2 runtime dependencies.
 - Security model: outside text is fenced as untrusted and scanned for injected instructions; consequential actions wait on an approval card; twelve kinds of command are refused in code whatever anyone approves; on Linux the shell runs in a bubblewrap sandbox with SSH keys and credentials hidden.
 - Limits it states itself: new, run on very few machines, not independently audited; no sandbox on Windows; the macOS sandbox is untested on hardware; the sandbox confines writes, not reads; the injection scanner is a heuristic.
 - No telemetry, no account, no tracking. There is no Cunning Claw crypto token and there never will be.
