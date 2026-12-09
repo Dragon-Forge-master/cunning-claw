@@ -3303,12 +3303,23 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "media_control": return await desktop.media(input.action);
       case "http_request": {
         const method = (input.method ?? "GET").toUpperCase();
-        if (method !== "GET" && method !== "HEAD") {
+        const keys = http.secretNames(input.headers);
+        // The headers as written, names unfilled: the card says which keys go.
+        const shown = Object.entries(input.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n");
+        if (keys.length) {
+          // A key leaving the machine is never covered by a plan or a grant,
+          // and a GET is no exception.
+          const ok = await ctx.requestApproval(
+            `HTTP ${method} request that sends ${keys.length === 1 ? "a key" : `${keys.length} keys`} from .env: ${keys.join(", ")}`,
+            `${outsideContentWarning(ctx)}${input.url}\n\n${shown}\n\n${cardArgs(String(input.body ?? ""), 1000)}`,
+          );
+          if (!ok) return "The user declined the request.";
+        } else if (method !== "GET" && method !== "HEAD") {
           const ok = await gate(
             ctx,
             { tool: "http_request", match: `${method} ${input.url}` },
             `HTTP ${method} request`,
-            `${input.url}\n\n${String(input.body ?? "").slice(0, 1000)}`,
+            `${input.url}\n\n${shown ? `${shown}\n\n` : ""}${cardArgs(String(input.body ?? ""), 1000)}`,
           );
           if (!ok) return "The user declined the request.";
         }

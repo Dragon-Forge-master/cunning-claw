@@ -7,6 +7,7 @@ import { config, DATA_DIR } from "./config.js";
 import { redact } from "./redact.js";
 import { fenceUntrusted } from "./browser-ax.js";
 import { defuse } from "./workspace.js";
+import { stripFenceTags } from "./fence-tags.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -506,9 +507,7 @@ export function saveJobs(jobs: JobRecord[]): void {
  * point it is stored rather than at each place it is read.
  */
 export function safeJobName(name: string): string {
-  return String(name ?? "")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/<\/?(untrusted|recorded)[^>]*>/gi, "")
+  return stripFenceTags(String(name ?? "").replace(/[\r\n]+/g, " "))
     .replace(/[^\w .:@+-]/g, "")
     .trim()
     .slice(0, 60) || "job";

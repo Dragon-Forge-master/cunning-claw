@@ -3,6 +3,7 @@ import path from "node:path";
 import { HOME_ROOT } from "./config.js";
 import { redact } from "./redact.js";
 import { localDate } from "./when.js";
+import { stripFenceTags } from "./fence-tags.js";
 
 export const WORKSPACE = path.join(HOME_ROOT, "workspace");
 
@@ -71,7 +72,7 @@ function readIfExists(file: string): string {
 
 /** Strip fence tokens so recorded text cannot close the fence and escape it. */
 export function defuse(text: string): string {
-  return text.replace(/<\/?(untrusted|recorded)[^>]*>/gi, "");
+  return stripFenceTags(text);
 }
 
 export function wrapRecorded(text: string, note?: string): string {

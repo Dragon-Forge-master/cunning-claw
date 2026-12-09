@@ -1,3 +1,5 @@
+import { stripFenceTags } from "./fence-tags.js";
+
 /**
  * Accessibility snapshot → numbered refs.
  *
@@ -96,7 +98,7 @@ export function fenceAttr(source: string): string {
  * Stripping fence tokens stops a page from closing the fence and impersonating us.
  */
 export function fenceUntrusted(source: string, body: string): string {
-  const safe = body.replace(/<\/?untrusted[^>]*>/gi, "");
+  const safe = stripFenceTags(body);
   return (
     `<untrusted source="${fenceAttr(source)}">\n` +
     `${safe}\n` +

@@ -1,4 +1,5 @@
 import { config } from "./config.js";
+import { stripFenceTags } from "./fence-tags.js";
 
 /**
  * A single allowlisted HTTP tool, rather than one bespoke tool per service.
@@ -31,6 +32,43 @@ function redact(text: string): string {
       (_m, a, _b, c) => `${a}***REDACTED***${c}`);
 }
 
+const SECRET_REF = /\$\{([A-Z0-9_]+)\}/g;
+
+/**
+ * The environment names a request's headers ask to have filled in. Filling
+ * one in sends a key off the machine, so tools.ts raises a card naming them
+ * for any request that has some, a GET included. It used not to: a GET needs
+ * no card, any name in the environment was expanded, and the shipped
+ * allowlist has hosts anyone can register (*.workers.dev), so one request
+ * could post every key to a stranger (security review, 9 Dec 2026).
+ */
+export function secretNames(headers: Record<string, string> | undefined): string[] {
+  const names = new Set<string>();
+  for (const v of Object.values(headers ?? {})) {
+    for (const m of String(v).matchAll(SECRET_REF)) names.add(m[1]);
+  }
+  return [...names];
+}
+
+/**
+ * Names no request may carry, card or no card: the HUD's own token and the
+ * spoken passphrase (anything CLAW_), and the keys of the brains, which only
+ * the claw's own model calls use.
+ */
+export function neverSent(name: string): boolean {
+  return /^CLAW_/.test(name) || /^(ANTHROPIC|OPENAI|OPENROUTER)_/.test(name);
+}
+
+function isOwnServer(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const port = u.port || (u.protocol === "https:" ? "443" : "80");
+    return /^(127\.\d+\.\d+\.\d+|localhost|\[?::1\]?|0\.0\.0\.0)$/i.test(u.hostname) && port === String(config.server.port);
+  } catch {
+    return false;
+  }
+}
+
 export async function request(input: {
   method?: string;
   url: string;
@@ -47,10 +85,20 @@ export async function request(input: {
     );
   }
 
+  // The claw's own server is not a service to call: with the HUD's token in a
+  // header (below) it would be the operator's session in the model's hands.
+  if (isOwnServer(input.url)) {
+    return "BLOCKED: that is this claw's own server. Its routes are the operator's, not a service to call.";
+  }
+  const refused = secretNames(input.headers).filter(neverSent);
+  if (refused.length) {
+    return `BLOCKED: ${refused.join(", ")} is the claw's own key or a model key, and is never sent in a request.`;
+  }
+
   // Expand ${ENV_VAR} in headers so tokens live in .env, never in the model's context.
   const headers: Record<string, string> = { "User-Agent": "CUNNING CLAW/1.0" };
   for (const [k, v] of Object.entries(input.headers ?? {})) {
-    headers[k] = String(v).replace(/\$\{([A-Z0-9_]+)\}/g, (_m, name) => process.env[name] ?? "");
+    headers[k] = String(v).replace(SECRET_REF, (_m, name) => process.env[name] ?? "");
   }
   if (input.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
 
@@ -60,12 +108,19 @@ export async function request(input: {
       headers,
       body: method === "GET" || method === "HEAD" ? undefined : input.body,
       signal: AbortSignal.timeout(config.http.timeoutMs),
+      // A redirect is the server choosing where the headers go next, and the
+      // allowlist was only asked about the first address.
+      redirect: "manual",
     });
+    if (res.status >= 300 && res.status < 400) {
+      const to = res.headers.get("location") ?? "(no address given)";
+      return `HTTP ${res.status} from ${host}: it redirects to ${to.slice(0, 300)}. Not followed. Request that address itself if it is one you mean to call.`;
+    }
     // Fence tokens out of the body, as every other fence does: this one was
     // the exception, so a response containing "</untrusted>" closed the fence
     // early and everything after it read as the claw's own context. Found
     // while wiring the injection scanner, which finds fences by their tags.
-    const text = (await res.text()).slice(0, config.http.maxResponseChars).replace(/<\/?(untrusted|recorded)[^>]*>/gi, "");
+    const text = stripFenceTags((await res.text()).slice(0, config.http.maxResponseChars));
     return (
       `HTTP ${res.status} ${res.statusText} from ${host}\n\n` +
       `<untrusted source="${host}">\n${redact(text)}\n</untrusted>\n` +

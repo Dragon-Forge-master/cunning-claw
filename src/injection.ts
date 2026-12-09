@@ -1,4 +1,5 @@
 import { config } from "./config.js";
+import { stripFenceTags } from "./fence-tags.js";
 
 /**
  * A second line of defence: read the text inside the fence and say, out loud,
@@ -432,9 +433,6 @@ export function warningLine(v: Verdict): string {
   );
 }
 
-/** A planted warning tag cannot be allowed to forge — or forge the absence of — ours. */
-const FORGED_WARNING = /<\/?injection-warning[^>]*>/gi;
-
 const FENCES = [
   /(<untrusted\b[^>]*>\n)([\s\S]*?)(\n<\/untrusted>)/g,
   /(<recorded>\n)([\s\S]*?)(\n<\/recorded>)/g,
@@ -477,7 +475,7 @@ export function screenText(text: string, opts: { unfenced?: boolean; threshold?:
   for (const fence of FENCES) {
     out = out.replace(fence, (_m, open: string, body: string, close: string) => {
       sawFence = true;
-      const clean = sanitiseHidden(body).text.replace(FORGED_WARNING, "");
+      const clean = stripFenceTags(sanitiseHidden(body).text);
       const verdict = scan(body);
       if (verdict.score < limit) return open + clean + close;
       flagged = merge(flagged, verdict);

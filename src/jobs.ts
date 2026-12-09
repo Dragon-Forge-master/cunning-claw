@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DATA_DIR } from "./config.js";
 import { redact } from "./redact.js";
+import { stripFenceTags } from "./fence-tags.js";
 
 /**
  * Mission control: one list of the long work in flight.
@@ -72,9 +73,7 @@ export interface RegisterInput {
 
 /** A title is model-chosen and reappears on the glass and in the model's own context. */
 export function safeTitle(title: string): string {
-  return String(title ?? "")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/<\/?(untrusted|recorded)[^>]*>/gi, "")
+  return stripFenceTags(String(title ?? "").replace(/[\r\n\t]+/g, " "))
     .replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]/g, "")
     .replace(/\s{2,}/g, " ")
     .trim()
