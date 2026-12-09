@@ -109,6 +109,19 @@ export function entryKey(e: ScheduleEntry): string {
 }
 
 /**
+ * What the operator approved when they armed an entry: when it fires, where
+ * its answer goes, and every word of what it says. entryKey above keeps only
+ * the first 60 characters of the instruction (it files "fired today" under a
+ * short name), and it was used here too, so an armed order could be given a
+ * new ending, or a second order added with the same opening, with no card
+ * (security review, 9 Dec 2026). An order with any word changed is a new
+ * order.
+ */
+function armedAs(e: ScheduleEntry): string {
+  return JSON.stringify([e.hh, e.mm, e.days, e.target, e.instruction]);
+}
+
+/**
  * Which entries in `after` are standing orders that were not already armed?
  *
  * A scheduled entry fires unattended, on its own, forever — so ARMING one is a
@@ -120,7 +133,7 @@ export function entryKey(e: ScheduleEntry): string {
  */
 export function newStandingOrders(before: string, after: string): ScheduleEntry[] {
   const armed = (md: string) =>
-    new Set(parseSchedule(md).entries.filter((e) => e.enabled).map(entryKey));
+    new Set(parseSchedule(md).entries.filter((e) => e.enabled).map(armedAs));
   const had = armed(before);
-  return parseSchedule(after).entries.filter((e) => e.enabled && !had.has(entryKey(e)));
+  return parseSchedule(after).entries.filter((e) => e.enabled && !had.has(armedAs(e)));
 }
