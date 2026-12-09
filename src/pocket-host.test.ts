@@ -62,7 +62,7 @@ test("origin and rpId: https for real names, http only for .localhost test names
   assert.equal(pocketRpId("pocket.localhost:3911"), "pocket.localhost");
 });
 
-function run(gate: ReturnType<typeof hostGate>, host: string, path: string, extra: Record<string, string> = {}) {
+function run(gate: ReturnType<typeof hostGate>, host: string, path: string, extra: Record<string, string> = {}, peer = "127.0.0.1") {
   const out: { status: number; nexted: boolean; locals: any; location?: string } = { status: 200, nexted: false, locals: {} };
   const res: any = {
     locals: out.locals,
@@ -72,7 +72,7 @@ function run(gate: ReturnType<typeof hostGate>, host: string, path: string, extr
     json() { return res; },
     redirect(s: number, loc: string) { out.status = s; out.location = loc; return res; },
   };
-  gate({ headers: { host, ...extra }, path } as any, res, () => { out.nexted = true; });
+  gate({ headers: { host, ...extra }, path, socket: { remoteAddress: peer } } as any, res, () => { out.nexted = true; });
   return out;
 }
 
@@ -95,6 +95,10 @@ test("the gate: an unlisted Host gets 421 and never reaches a route", () => {
   assert.equal(r.status, 421);
   assert.equal(r.nexted, false);
   assert.equal(run(gate, "127.0.0.1:3900", "/").nexted, true);
+  // The same name from another machine's connection is not this machine.
+  const lan = run(gate, "127.0.0.1:3900", "/", {}, "192.168.1.50");
+  assert.equal(lan.status, 421);
+  assert.equal(lan.nexted, false);
 });
 
 test("the doctor line is informational when tailscale is missing", () => {
@@ -104,4 +108,19 @@ test("the doctor line is informational when tailscale is missing", () => {
   assert.match(off.text, /POCKET-CLAW\.md/);
   assert.match(off.text, /https:\/\/tailscale\.com\/download/, "a warned line names its fix");
   assert.equal(pocketDoctorLine(true, ["claw-desk.tail1a2b3c.ts.net"]).status, "ok");
+});
+
+test("the HUD is for this machine: a loopback Host from another machine is refused", async () => {
+  const { classifyRequest, isLoopbackPeer } = await import("./pocket-host.js");
+  const opts = { bindHost: "0.0.0.0", pocketHosts: [] };
+  // Found by running it: bound to 0.0.0.0, a LAN peer sent "Host: 127.0.0.1:3900" and got the HUD and its session.
+  assert.equal(classifyRequest({ host: "127.0.0.1:3900" }, opts, "192.168.1.50").kind, "refused");
+  assert.equal(classifyRequest({ host: "localhost:3900" }, opts, "::ffff:10.0.0.7").kind, "refused");
+  assert.equal(classifyRequest({ host: "127.0.0.1:3900" }, opts, "127.0.0.1").kind, "local");
+  assert.equal(classifyRequest({ host: "localhost:3900" }, opts, "::1").kind, "local");
+  assert.equal(classifyRequest({ host: "127.0.0.1:3900" }, opts, "::ffff:127.0.0.1").kind, "local");
+  // A LAN address the install was bound to is not "local" either.
+  assert.equal(classifyRequest({ host: "192.168.1.20:3900" }, { bindHost: "192.168.1.20", pocketHosts: [] }, "192.168.1.50").kind, "refused");
+  assert.equal(isLoopbackPeer("127.0.0.1.evil"), false);
+  assert.equal(isLoopbackPeer(""), false);
 });

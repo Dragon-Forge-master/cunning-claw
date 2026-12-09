@@ -164,6 +164,17 @@ export const SERVED_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
 };
 
+/** Does `target`, with every link followed, still lie inside the served folder? */
+export function withinServed(dir: string, target: string): boolean {
+  try {
+    const root = fs.realpathSync(dir);
+    const real = fs.realpathSync(target);
+    return real === root || real.startsWith(root + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 export function serveViewportFile(req: Request, res: Response): void {
   res.set(SERVED_HEADERS);
   const dir = servedDir(String(req.params.token ?? ""));
@@ -175,6 +186,10 @@ export function serveViewportFile(req: Request, res: Response): void {
   }
   if (isSensitivePath(target)) return void res.status(403).send("Not serving that file.");
   if (!fs.existsSync(target)) return void res.status(404).send("Not found.");
+  // A link inside the folder is still inside it by name. A downloaded site
+  // with a link to claw.config.json had it served, and the page's own script
+  // could read it and post it out (security review, 9 Dec 2026).
+  if (!withinServed(dir, target)) return void res.status(403).send("That is a link out of the served folder.");
   if (fs.statSync(target).isDirectory()) {
     const index = path.join(target, "index.html");
     if (fs.existsSync(index)) return res.sendFile(index);

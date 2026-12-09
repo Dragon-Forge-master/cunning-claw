@@ -648,7 +648,11 @@ app.post("/api/updates/check", async (_req, res) => {
 });
 
 app.get("/api/history", (_req, res) => {
-  res.json(displayHistory(getHistory(), CONTEXT_END));
+  // Through the same redaction as everything else that reaches the glass. The
+  // live turn was masked by broadcast, but a reload repainted from memory,
+  // which is only redacted when written to disk: a key masked as it was typed
+  // was shown whole after F5 (security review, 9 Dec 2026).
+  res.json(redactDeep(displayHistory(getHistory(), CONTEXT_END)));
 });
 
 app.post("/api/reset", (_req, res) => {

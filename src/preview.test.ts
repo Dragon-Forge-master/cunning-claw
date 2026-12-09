@@ -45,3 +45,22 @@ test("a page the claw serves to the viewport never runs as the HUD", async () =>
     s.close();
   }
 });
+
+test("a link out of the served folder is not served", { skip: process.platform === "win32" }, async () => {
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claw-preview-out-")), "private.txt");
+  fs.writeFileSync(outside, "not for the page");
+  const s = await serving({ "index.html": "<p>hello</p>" });
+  try {
+    const first = await s.get("index.html");
+    await first.arrayBuffer();
+    // Plant the link beside the page, as a downloaded site would carry it.
+    const { withinServed } = await import("./preview.js");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-preview-link-"));
+    fs.symlinkSync(outside, path.join(dir, "link.txt"));
+    fs.writeFileSync(path.join(dir, "real.txt"), "x");
+    assert.equal(withinServed(dir, path.join(dir, "link.txt")), false);
+    assert.equal(withinServed(dir, path.join(dir, "real.txt")), true);
+  } finally {
+    s.close();
+  }
+});

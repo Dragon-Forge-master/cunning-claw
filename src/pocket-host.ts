@@ -96,18 +96,31 @@ function matchPocket(hostHeader: string, pocketHosts: readonly string[]): string
   return null;
 }
 
+/** Is the far end of this connection this same machine? */
+export function isLoopbackPeer(addr: string): boolean {
+  const a = addr.toLowerCase().replace(/^::ffff:/, "");
+  return a === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(a);
+}
+
 export function classifyRequest(
   headers: Record<string, unknown>,
   opts: { bindHost: string; pocketHosts: readonly string[] },
+  peer?: string,
 ): HostVerdict {
   const hostHeader = header(headers, "host");
   if (!hostHeader) return { kind: "refused", reason: "no Host header" };
   const parts = splitHost(hostHeader);
   if (!parts) return { kind: "refused", reason: "malformed Host header" };
   const proxied = PROXY_HEADERS.some((h) => header(headers, h) !== undefined);
-  const bind = opts.bindHost.toLowerCase().replace(/^\[|\]$/g, "");
-  const bindIsName = bind !== "" && bind !== "0.0.0.0" && bind !== "::";
-  if (!proxied && (LOOPBACK_NAMES.has(parts.name) || (bindIsName && parts.name === bind))) return { kind: "local" };
+  // The HUD is for this machine, and the Host header alone cannot say so: it
+  // is whatever the caller types. An install bound to 0.0.0.0 answered
+  // "curl -H 'Host: 127.0.0.1:3900' http://<lan address>:3900/" with the HUD
+  // and its session, to anyone on the network, and one bound to a LAN address
+  // counted that address as local (security review, 9 Dec 2026). So the
+  // connection itself must come from this machine as well. `peer` is absent
+  // only where there is no socket to ask (a unit test of the names).
+  const fromHere = peer === undefined || isLoopbackPeer(peer);
+  if (!proxied && fromHere && LOOPBACK_NAMES.has(parts.name)) return { kind: "local" };
   const pocket = matchPocket(hostHeader, opts.pocketHosts);
   if (pocket) {
     // A proxy that names a different host than the one we were sent to is
@@ -133,7 +146,7 @@ export function pocketPathAllowed(p: string): boolean {
  */
 export function hostGate(opts: () => { bindHost: string; pocketHosts: readonly string[] }) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const v = classifyRequest(req.headers as Record<string, unknown>, opts());
+    const v = classifyRequest(req.headers as Record<string, unknown>, opts(), req.socket?.remoteAddress ?? "");
     if (v.kind === "refused") {
       // 421 Misdirected Request: "this server does not answer for that name".
       res.status(421).type("text/plain").send("This claw does not answer to that name.\n");

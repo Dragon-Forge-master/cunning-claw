@@ -240,6 +240,27 @@ test("a key that sends is a key that sends, however its name is spelled", async 
   for (const k of ["Tab", "Escape", "ArrowDown", "a", "Backspace"]) assert.equal(pressSubmits(k), false, k);
 });
 
+test("a click aimed by a page selector always asks: its words say nothing about what it hits", async () => {
+  const { aimIsSelector } = await import("./tools.js");
+  for (const q of ["#mcp-add-go, .menu", ".approval-card button.yes, .tab", "div.T-I.aoO:not(.search)", "form button:last-child", "button[type=submit]", "#send", "ul > li"]) {
+    assert.equal(aimIsSelector(q), true, q);
+  }
+  for (const q of ["Send", "Sign in", "Search", "Next page", "Close menu", undefined, ""]) {
+    assert.equal(aimIsSelector(q), false, String(q));
+  }
+});
+
+test("the browser tool cannot open the operator's own HUD, only a site the claw is serving", async () => {
+  const { executeTool } = await import("./tools.js");
+  const { config } = await import("./config.js");
+  const asked: string[] = [];
+  const ctx = { requestApproval: async (s: string) => { asked.push(s); return false; }, emit: () => {} } as any;
+  for (const u of [`http://127.0.0.1:${config.server.port}/`, `http://localhost:${config.server.port}/keys`, `http://127.0.0.1:${config.server.port}/?hud`]) {
+    assert.match(String(await executeTool("browser_open", { url: u }, ctx)), /^BLOCKED: that is the operator's own HUD/, u);
+  }
+  assert.deepEqual(asked, [], "refused, not asked");
+});
+
 test("look is on the roster and does not take a device path from the model", () => {
   const look = toolDefinitions.find((t) => t.name === "look");
   assert.ok(look);

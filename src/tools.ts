@@ -2242,7 +2242,23 @@ async function writeFileTool(
   return `Wrote ${input.content.length} chars to ${p}.`;
 }
 
-/** The HUD's own origin, which the claw serves and may always reach. */
+/**
+ * Is this aim a CSS selector, not the words on a button? Whether a click
+ * needs a card is decided by reading its target's label, and for a `query`
+ * the label was the model's own string while the page was searched with that
+ * string as a selector first. "button.send, .menu" therefore read as a menu
+ * (no card) and clicked Send (security review, 9 Dec 2026). A selector says
+ * nothing a card can trust, so it always asks; a ref from a snapshot, or the
+ * visible words, is how to click without one.
+ */
+export function aimIsSelector(query: unknown): boolean {
+  const q = String(query ?? "").trim();
+  if (!q) return false;
+  return /[#\[\]>{}=,*~+|]/.test(q) || /(^|\s)\.[\w-]/.test(q) || /\w\.[a-zA-Z_-][\w-]*(\s|$|:)/.test(q) || /:[a-z-]+(\(|$|\s)/.test(q);
+}
+const SELECTOR_WHY = "the target is given as a page selector, so what it will click cannot be read from it";
+
+/** The HUD's own origin. */
 function isOwnHud(url: string): boolean {
   try {
     const u = new URL(url);
@@ -3078,7 +3094,15 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         // router's admin page, the cloud metadata address — is not obviously
         // wrong, but it is not something to do unasked either: the HTTP tool
         // has an allowlist for exactly this and the browser had nothing. The
-        // claw's own HUD is exempt; it hands out that origin itself.
+        // The claw's own HUD is refused outright. It used to be exempt, and
+        // the claw's Chrome was then a second operator: open the HUD, get its
+        // session, and click through the Connect sheet or the Keys page with
+        // no card (security review, 9 Dec 2026). A site the claw is serving
+        // to the viewport is the exception: those pages are boxed out of the
+        // HUD's origin, and the claw needs to look at what it built.
+        if (isOwnHud(parsed.url) && !new URL(parsed.url).pathname.startsWith("/served/")) {
+          return "BLOCKED: that is the operator's own HUD. It is theirs to drive, not the browser tool's.";
+        }
         if (parsed.scope !== "public" && !isOwnHud(parsed.url)) {
           const ok = await ctx.requestApproval(
             "Open a local address in the browser",
@@ -3101,7 +3125,10 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "browser_tabs": return await browser.tabs();
       case "browser_click": {
         const label = browser.labelForAim({ ref: input.ref, query: input.query, x: input.x, y: input.y });
-        if (browserNeedsApproval("click", label)) {
+        if (aimIsSelector(input.query)) {
+          const ok = await ctx.requestApproval("Click in browser", `Target: ${input.query}\n\n(${SELECTOR_WHY})`);
+          if (!ok) return "The user declined the click.";
+        } else if (browserNeedsApproval("click", label)) {
           const { why } = classifyBrowserAction("click", label);
           const ok = await ctx.requestApproval("Click in browser", `Target: ${label}\n\n(${why})`);
           if (!ok) return "The user declined the click.";
@@ -3146,7 +3173,10 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       }
       case "browser_select": {
         const label = browser.labelForAim({ ref: input.ref, query: input.query ?? input.label ?? input.value });
-        if (browserNeedsApproval("click", `select ${label}`)) {
+        if (aimIsSelector(input.query)) {
+          const ok = await ctx.requestApproval("Select in browser", `${input.query}\n\n(${SELECTOR_WHY})`);
+          if (!ok) return "The user declined the selection.";
+        } else if (browserNeedsApproval("click", `select ${label}`)) {
           const { why } = classifyBrowserAction("click", `select ${label}`);
           const ok = await ctx.requestApproval("Select in browser", `${label}\n\n(${why})`);
           if (!ok) return "The user declined the selection.";
