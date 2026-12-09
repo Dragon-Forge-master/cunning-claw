@@ -175,6 +175,9 @@ export function stepIsCommitting(step: PlanStep): boolean {
   return false;
 }
 
+/** Tools whose effect is whatever their line says, so no plan holding one is called harmless. */
+const ACTS_AS_WRITTEN = ["run_command", "remote_run", "remote_job", "write_file", "edit_file"];
+
 /** The card body — every step spelled out, irreversible ones marked. */
 export function orderCard(order: WorkOrder): string {
   const lines = order.steps.map((s, i) => {
@@ -185,7 +188,14 @@ export function orderCard(order: WorkOrder): string {
   const committing = order.steps.filter(stepIsCommitting).length;
   const foot = committing
     ? `\n${committing} step(s) marked ⚠ cannot be undone. Approving this plan approves those specifically.`
-    : order.steps.length ? "\nNothing here is irreversible." : "";
+    : !order.steps.length ? ""
+    // A command or a file write does whatever its line says, and nothing here
+    // can know that "rm -r ~/Documents" summarised as "tidy temp files" is
+    // not harmless. The reassuring sentence is kept for plans that hold
+    // neither (security review, 9 Dec 2026).
+    : order.steps.some((s) => ACTS_AS_WRITTEN.includes(s.tool))
+      ? "\nNo step is marked ⚠, but a command or a file write does exactly what its line says. Read each line, not its summary."
+      : "\nNothing here is irreversible.";
   const listed = order.steps.length ? `${lines.join("\n")}\n${foot}\n` : "No commands listed: this job is clicks and typing.\n";
   return (
     `${order.title}\n\n${listed}` +

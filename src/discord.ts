@@ -416,11 +416,19 @@ async function rest(method: string, p: string, body?: unknown, retried = false):
  * mention-proof — and, unless the channel is a known DM, with home paths, the
  * hostname and LAN addresses taken out first, as Telegram does for a group.
  */
+/**
+ * Discord's message flag that stops it building an embed for an address in
+ * the text. Its servers fetch the address to build one, with nobody clicking,
+ * so an address in a reply was a request to that site carrying whatever the
+ * address held (security review, 9 Dec 2026). Set on everything sent.
+ */
+export const SUPPRESS_EMBEDS = 1 << 2;
+
 async function send(channelId: string, text: string): Promise<any> {
   if (!botToken) return null;
   let last: any = null;
   for (const content of outboundChunks(channelText(text, dmChannels.has(channelId)))) {
-    last = await rest("POST", `/channels/${channelId}/messages`, { content, allowed_mentions: { parse: [] } });
+    last = await rest("POST", `/channels/${channelId}/messages`, { content, allowed_mentions: { parse: [] }, flags: SUPPRESS_EMBEDS });
   }
   return last;
 }
@@ -450,6 +458,7 @@ export async function sendApprovalCard(id: string, summary: string, detail: stri
       const msg = await rest("POST", `/channels/${channel}/messages`, {
         ...approvalCardPayload(id, summary, detail),
         allowed_mentions: { parse: [] },
+        flags: SUPPRESS_EMBEDS,
       });
       if (msg?.id) refs.push({ channelId: channel, messageId: String(msg.id) });
     } catch (err: any) {

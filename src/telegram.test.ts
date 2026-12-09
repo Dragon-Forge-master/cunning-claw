@@ -289,6 +289,8 @@ test("every request carries a timeout, and the long poll's outlasts its own wait
     assert.ok(poll.timeoutMs > poll.body.timeout * 1000, "longer than the wait it asked Telegram for");
     const hello = net.calls.find((c) => c.method === "sendMessage");
     assert.ok(hello?.timeoutMs, "an ordinary send has one too");
+    // Telegram fetches a preview of any address in a message unless told not to.
+    assert.deepEqual(hello.body.link_preview_options, { is_disabled: true }, "no address in a reply is fetched by Telegram");
   } finally {
     armTelegram(null, new Set(), null);
     config.telegram = savedCfg;

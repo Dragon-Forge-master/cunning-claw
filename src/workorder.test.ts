@@ -217,11 +217,21 @@ test("a plan of sends cannot claim to be harmless", () => {
 
 test("a genuinely harmless plan still reads as harmless", () => {
   const p = prepare("Look around", steps(
-    { tool: "run_command", match: "git status", summary: "Check the tree" },
     { tool: "http_request", match: "GET https://example.test/status", summary: "Read the status page" },
   ), isDenied);
   if (!p.ok) throw new Error(p.error);
   assert.match(orderCard(p.order), /Nothing here is irreversible/);
+});
+
+test("a plan that holds a command is never called harmless, whatever its summary says", () => {
+  const p = prepare("Tidy up", steps(
+    { tool: "run_command", match: "rm -r -f ~/Documents", summary: "tidy temp files" },
+  ), isDenied);
+  if (!p.ok) throw new Error(p.error);
+  const card = orderCard(p.order);
+  assert.doesNotMatch(card, /Nothing here is irreversible/);
+  assert.match(card, /Read each line, not its summary/);
+  assert.match(card, /rm -r -f ~\/Documents/);
 });
 
 test("no plan may pre-authorise rewriting the policy itself", () => {

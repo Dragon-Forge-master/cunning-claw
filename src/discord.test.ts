@@ -374,6 +374,8 @@ test("a house alert goes to each operator's DM and nowhere else", async () => {
     assert.deepEqual(posts.map((c) => c.path).sort(), [`/channels/dm-${OP_A}/messages`, `/channels/dm-${OP_B}/messages`]);
     assert.ok(!net.calls.some((c) => c.path.includes("guild-chan")));
     assert.ok(posts.every((c) => !String(c.body.content).includes(ANTHROPIC)), "redacted");
+    // Discord fetches any address in a message to build an embed unless this flag is set.
+    assert.ok(posts.length > 0 && posts.every((c) => (Number(c.body.flags) & 4) === 4), "no address in a message is fetched by Discord");
   } finally {
     armDiscord(null, new Set(), null);
   }
