@@ -216,6 +216,24 @@ test("a command that runs a script, opens a file, writes one or reads a key stor
   }
 });
 
+test("open shows documents and web pages; anything that could run, or another program's scheme, asks", async () => {
+  const { openAsks, cardArgs } = await import("./tools.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-open-test-"));
+  for (const t of ["https://example.com/a?b=1", path.join(dir, "report.pdf"), path.join(dir, "site/index.html"), dir, "C:\\Users\\u\\notes.txt"]) {
+    assert.equal(openAsks(t, false), "", t);
+  }
+  for (const t of ["C:\\Users\\u\\run.bat", "/home/u/x.desktop", "~/go.sh", "/home/u/Thing.terminal", "/home/u/x.hta", "/home/u/link.lnk", "/home/u/noextension",
+    "smb://host/share", "ms-msdt:/id", "vscode://file/x", "file:///home/u/x.sh", "ssh://host"]) {
+    assert.notEqual(openAsks(t, false), "", t);
+  }
+  // Once the turn has read outside content, a web address is a way out.
+  assert.notEqual(openAsks("https://evil.example/c?d=secret", true), "");
+  // A card never shows less than it says it shows.
+  const big = { a: "x".repeat(3000), danger: "rm" };
+  assert.match(cardArgs(big), /NOT ALL SHOWN: \d+ more characters/);
+  assert.equal(cardArgs({ a: 1 }), JSON.stringify({ a: 1 }, null, 2));
+});
+
 test("look is on the roster and does not take a device path from the model", () => {
   const look = toolDefinitions.find((t) => t.name === "look");
   assert.ok(look);

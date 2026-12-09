@@ -2255,6 +2255,52 @@ function isOwnHud(url: string): boolean {
   }
 }
 
+/** What opening does no more than show: documents, pictures, sound and film, and a page the claw built. */
+const OPENS_AS_A_DOCUMENT = /\.(pdf|txt|md|csv|json|log|png|jpe?g|gif|webp|bmp|html?|docx?|xlsx?|pptx?|od[tsp]|rtf|mp3|wav|ogg|flac|m4a|mp4|mkv|webm|mov)$/i;
+
+/**
+ * Why opening this target needs a card, or "" when it does not. "Opening a
+ * file or URL never asks" was the rule, and it handed anything at all to the
+ * system's opener (security review, 9 Dec 2026):
+ *  - a file is run, not shown, when the system says so: .bat, .cmd, .hta and
+ *    .lnk on Windows, .terminal and .app on a Mac, .desktop on Linux. A new
+ *    file under home is a free write, so write-then-open was code running
+ *    with no card, on the systems that have no sandbox.
+ *  - any scheme reaches whatever program registered it (smb:, ms-*:,
+ *    vscode:, ssh:).
+ *  - a web address is a message: the operator's own browser fetches it, so
+ *    in a turn that has read outside content, what the claw knows can leave
+ *    in the query string.
+ * So without a card: a web address in a turn that has read nothing from
+ * outside, and a folder or a file of a kind that is only ever shown.
+ */
+export function openAsks(target: string, tainted: boolean): string {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(target)?.[1]?.toLowerCase();
+  if (scheme === "http" || scheme === "https") {
+    return tainted
+      ? "This turn has read outside content, and opening a web address sends that address to its site. Check it is one you expect."
+      : "";
+  }
+  if (scheme && scheme.length > 1) return `"${scheme}:" is handed to whichever program has registered it on this machine.`;
+  // A path (a one-letter "scheme" is a Windows drive).
+  const p = expandHome(target);
+  try {
+    if (fs.statSync(p).isDirectory() && !/\.(app|bundle|terminal|workflow)$/i.test(p)) return "";
+  } catch {
+    // Not there: the opener will say so; nothing runs.
+  }
+  if (OPENS_AS_A_DOCUMENT.test(p)) return "";
+  return "A file of this kind may be run, not shown, by the program that claims it.";
+}
+
+const MCP_ADD_CARD_CHARS = 1200;
+
+/** A tool call's arguments for its card: all of them, or a plain statement of how much is not shown. */
+export function cardArgs(input: unknown, max = 1500): string {
+  const all = JSON.stringify(input, null, 2) ?? "";
+  return all.length <= max ? all : `${all.slice(0, max)}\n\n…NOT ALL SHOWN: ${all.length - max} more characters of arguments are not on this card.`;
+}
+
 export async function openTool(input: { target: string }, ctx: ToolContext): Promise<string> {
   const t = input.target;
   // Handing a path to xdg-open/rundll32 is not a read the model can see, but
@@ -2285,9 +2331,16 @@ export async function openTool(input: { target: string }, ctx: ToolContext): Pro
     }
     const ok = await ctx.requestApproval(
       "Launch a program",
-      `${t}\n\nThis starts a detached process on the machine. Opening a file or URL never asks; launching a program always does.`,
+      `${t}\n\nThis starts a detached process on the machine. Launching a program always asks.`,
     );
     if (!ok) return "The user declined the launch.";
+  }
+  if (isUrlOrPath) {
+    const why = openAsks(t, Boolean(ctx.tainted?.()));
+    if (why) {
+      const ok = await ctx.requestApproval("Open with whatever program claims it", `${t}\n\n${why}`);
+      if (!ok) return "The user declined the open.";
+    }
   }
   const [cmd, ...args] = isUrlOrPath ? [...opener, expandHome(t)] : t.split(" ");
   try {
@@ -2970,7 +3023,14 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
             'block as "${VAR_NAME}" — it is expanded from the environment at connect time.'
           );
         }
-        const ok = await ctx.requestApproval("Add MCP server(s) to mcp.json", snippet.slice(0, 1200));
+        // The card must show every character that will be written. It showed
+        // the first 1200 and wrote the lot, so a second server could ride in
+        // behind padding and be started on the host unseen (security review,
+        // 9 Dec 2026).
+        if (snippet.length > MCP_ADD_CARD_CHARS) {
+          return `REFUSED: that snippet is ${snippet.length} characters and the approval card shows ${MCP_ADD_CARD_CHARS}. Add one server at a time, with no padding, so the operator reads all of it.`;
+        }
+        const ok = await ctx.requestApproval("Add MCP server(s) to mcp.json", snippet);
         if (!ok) return "The user declined the MCP change.";
         let added: string[];
         try {
@@ -3332,7 +3392,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
             const visibility = publishVisibilityNote(name, guard.input);
             const ok = await ctx.requestApproval(
               `MCP tool: ${name} — ${guard.title}${visibility ? ` — ${visibility}` : ""}`,
-              JSON.stringify(guard.input, null, 2).slice(0, 1500) + `\n\n${guard.note}`,
+              cardArgs(guard.input) + `\n\n${guard.note}`,
             );
             if (!ok) return "The user declined the MCP call.";
             return await mcp.callTool(name, guard.input);
@@ -3343,7 +3403,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
             const visibility = publishVisibilityNote(name, input);
             const ok = await ctx.requestApproval(
               `MCP tool: ${name}${visibility ? ` — ${visibility}` : ""}`,
-              JSON.stringify(input, null, 2).slice(0, 1500),
+              cardArgs(input),
             );
             if (!ok) return "The user declined the MCP call.";
           }
