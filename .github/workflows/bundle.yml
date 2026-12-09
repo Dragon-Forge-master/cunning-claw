@@ -179,30 +179,34 @@ jobs:
           $dir = Get-ChildItem -Directory "cunningclaw-*-${{ matrix.target }}" | Select-Object -First 1
           $claw = Start-Process -FilePath (Join-Path $dir.FullName "${{ matrix.launcher }}") -PassThru `
             -RedirectStandardOutput "$env:RUNNER_TEMP\boot.log" -RedirectStandardError "$env:RUNNER_TEMP\boot.err"
+          # What "started" means here: it says who it is (200), and the HUD's
+          # front page gives nothing (401) to a caller with no key. It used to
+          # answer 302 with a session cookie for anyone, which was the hole
+          # the key closed (src/auth.ts, admitToHud).
           $ok = $false
           for ($i = 0; $i -lt 45; $i++) {
             $home_ = & curl.exe -s -o NUL -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/
-            $welcome = & curl.exe -s -o NUL -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/welcome
-            if ($home_ -eq "302" -and $welcome -eq "200") { $ok = $true; break }
+            $welcome = & curl.exe -s -o NUL -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json
+            if ($home_ -eq "401" -and $welcome -eq "200") { $ok = $true; break }
             Start-Sleep -Seconds 2
           }
           "--- boot log ---"; Get-Content "$env:RUNNER_TEMP\boot.log", "$env:RUNNER_TEMP\boot.err" -ErrorAction SilentlyContinue
-          if (-not $ok) { "Bundle smoke failed on ${{ matrix.target }}: / -> $home_, /welcome -> $welcome"; exit 1 }
-          "Bundle smoke passed: ${{ matrix.target }} started from its own launcher and opened on setup"
-      - name: It opens on the setup page
+          if (-not $ok) { "Bundle smoke failed on ${{ matrix.target }}: / -> $home_, /cunningclaw.json -> $welcome"; exit 1 }
+          "Bundle smoke passed: ${{ matrix.target }} started from its own launcher and answered as Cunning Claw, and gave no session without the key"
+      - name: It answers as Cunning Claw and gives the HUD to nobody without the key
         if: runner.os != 'Windows'
         shell: bash
         run: |
           ok=""
           for i in $(seq 1 45); do
             home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
-            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/welcome || true)
-            if [ "$home" = "302" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
+            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
+            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
             sleep 2
           done
           echo "--- boot log ---"; cat "$RUNNER_TEMP/boot.log" "$RUNNER_TEMP/boot.err" 2>/dev/null || true
-          if [ -z "$ok" ]; then echo "Bundle smoke failed on ${{ matrix.target }}: / -> $home, /welcome -> $welcome"; exit 1; fi
-          echo "Bundle smoke passed: ${{ matrix.target }} started from its own launcher and opened on setup"
+          if [ -z "$ok" ]; then echo "Bundle smoke failed on ${{ matrix.target }}: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
+          echo "Bundle smoke passed: ${{ matrix.target }} started from its own launcher and answered as Cunning Claw, and gave no session without the key"
 
   # Each installer, installed and started on its own system. Every one ends
   # by checking the point of an installer: the token the claw writes on its
@@ -221,22 +225,22 @@ jobs:
           img=$(ls Cunning-Claw-*-linux-x86_64.AppImage)
           chmod +x "$img"
           APPIMAGE_EXTRACT_AND_RUN=1 nohup "./$img" > "$RUNNER_TEMP/boot.log" 2>&1 &
-      - name: It opens on the setup page, and keeps the owner's things in ~/.local/share
+      - name: It answers as Cunning Claw and gives the HUD to nobody without the key, and keeps the owner's things in ~/.local/share
         run: |
           ok=""
           for i in $(seq 1 45); do
             home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
-            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/welcome || true)
-            if [ "$home" = "302" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
+            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
+            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
             sleep 2
           done
           echo "--- boot log ---"; cat "$RUNNER_TEMP/boot.log" || true
-          if [ -z "$ok" ]; then echo "AppImage smoke failed: / -> $home, /welcome -> $welcome"; exit 1; fi
+          if [ -z "$ok" ]; then echo "AppImage smoke failed: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
           owner="$HOME/.local/share/cunningclaw"
           test -f "$owner/.env" || { echo "No .env in $owner"; exit 1; }
           test -f "$owner/claw.config.json" || { echo "The config was not seeded into $owner"; exit 1; }
           if ls /tmp/appimage_extracted_*/app/.env 2>/dev/null; then echo ".env was written beside the code"; exit 1; fi
-          echo "AppImage smoke passed: started, opened on setup, and its .env is in $owner"
+          echo "AppImage smoke passed: started, answered as Cunning Claw, and gave no session without the key, and its .env is in $owner"
 
   # The .deb, installed with apt as an owner on Ubuntu would, started as the
   # menu entry starts it (CLAW_NO_TERMINAL: run where it stands rather than
@@ -267,23 +271,23 @@ jobs:
         run: |
           nohup cunningclaw > "$RUNNER_TEMP/boot.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/claw.pid"
-      - name: It opens on the setup page, and keeps the owner's things in ~/.local/share
+      - name: It answers as Cunning Claw and gives the HUD to nobody without the key, and keeps the owner's things in ~/.local/share
         run: |
           ok=""
           for i in $(seq 1 45); do
             home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
-            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/welcome || true)
-            if [ "$home" = "302" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
+            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
+            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
             sleep 2
           done
           echo "--- boot log ---"; cat "$RUNNER_TEMP/boot.log" || true
-          if [ -z "$ok" ]; then echo ".deb smoke failed: / -> $home, /welcome -> $welcome"; exit 1; fi
+          if [ -z "$ok" ]; then echo ".deb smoke failed: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
           curl -s http://127.0.0.1:3900/cunningclaw.json; echo
           owner="$HOME/.local/share/cunningclaw"
           test -f "$owner/.env" || { echo "No .env in $owner"; exit 1; }
           test -f "$owner/claw.config.json" || { echo "The config was not seeded into $owner"; exit 1; }
           if sudo find /opt/cunningclaw -name .env | grep -q .; then echo ".env was written under /opt"; exit 1; fi
-          echo ".deb smoke passed: installed with apt, started, opened on setup, and its .env is in $owner"
+          echo ".deb smoke passed: installed with apt, started, answered as Cunning Claw, and gave no session without the key, and its .env is in $owner"
       - name: Remove it with apt, and the owner's folder stays
         run: |
           kill "$(cat "$RUNNER_TEMP/claw.pid")" || true
@@ -326,12 +330,12 @@ jobs:
           $ok = $false
           for ($i = 0; $i -lt 45; $i++) {
             $home_ = & curl.exe -s -o NUL -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/
-            $welcome = & curl.exe -s -o NUL -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/welcome
-            if ($home_ -eq "302" -and $welcome -eq "200") { $ok = $true; break }
+            $welcome = & curl.exe -s -o NUL -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json
+            if ($home_ -eq "401" -and $welcome -eq "200") { $ok = $true; break }
             Start-Sleep -Seconds 2
           }
           "--- boot log ---"; Get-Content "$env:RUNNER_TEMP\boot.log", "$env:RUNNER_TEMP\boot.err" -ErrorAction SilentlyContinue
-          if (-not $ok) { "Installer smoke failed: / -> $home_, /welcome -> $welcome"; exit 1 }
+          if (-not $ok) { "Installer smoke failed: / -> $home_, /cunningclaw.json -> $welcome"; exit 1 }
           if (-not (Test-Path (Join-Path $owner ".env"))) { "No .env in $owner"; exit 1 }
           if (Test-Path (Join-Path $dir "app\.env")) { ".env was written beside the code"; exit 1 }
           & taskkill.exe /PID $claw.Id /T /F | Out-Null
@@ -342,7 +346,7 @@ jobs:
           if (Test-Path (Join-Path $dir "app")) { "The app is still installed"; exit 1 }
           if (Test-Path $key) { "Still in Add or remove programs"; exit 1 }
           if (-not (Test-Path (Join-Path $owner ".env"))) { "The uninstaller deleted the owner's folder unasked"; exit 1 }
-          "Windows installer smoke passed: installed per-user, started, opened on setup, uninstalled, and the owner's folder kept"
+          "Windows installer smoke passed: installed per-user, started, answered as Cunning Claw, and gave no session without the key, uninstalled, and the owner's folder kept"
 
   smoke-dmg:
     needs: dmg
@@ -368,22 +372,22 @@ jobs:
         # (docs/INSTALLERS.md); this checks everything after it.
         run: |
           CLAW_NO_TERMINAL=1 nohup "/Applications/Cunning Claw.app/Contents/MacOS/Cunning Claw" > "$RUNNER_TEMP/boot.log" 2>&1 &
-      - name: It opens on the setup page, and keeps the owner's things in Application Support
+      - name: It answers as Cunning Claw and gives the HUD to nobody without the key, and keeps the owner's things in Application Support
         run: |
           ok=""
           for i in $(seq 1 45); do
             home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
-            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/welcome || true)
-            if [ "$home" = "302" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
+            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
+            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
             sleep 2
           done
           echo "--- boot log ---"; cat "$RUNNER_TEMP/boot.log" || true
-          if [ -z "$ok" ]; then echo ".dmg smoke failed: / -> $home, /welcome -> $welcome"; exit 1; fi
+          if [ -z "$ok" ]; then echo ".dmg smoke failed: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
           owner="$HOME/Library/Application Support/cunningclaw"
           test -f "$owner/.env" || { echo "No .env in $owner"; exit 1; }
           test -f "$owner/claw.config.json" || { echo "The config was not seeded into $owner"; exit 1; }
           if [ -e "/Applications/Cunning Claw.app/Contents/Resources/app/.env" ]; then echo ".env was written inside the app"; exit 1; fi
-          echo ".dmg smoke passed: dragged to Applications, started, opened on setup, and its .env is in $owner"
+          echo ".dmg smoke passed: dragged to Applications, started, answered as Cunning Claw, and gave no session without the key, and its .env is in $owner"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release != '')
