@@ -171,8 +171,16 @@ export class Room {
     sock.att = { role: "pending", id: randomId(), room: this.roomId, at: t };
     // No failure lockout here: the claw and its paired phones must always be
     // able to get in, so the lockout is applied in hello(), to strangers only.
-    if (this.live().filter((s) => s.att.role === "pending").length > this.limits.maxPending) {
-      return this.shut(sock, CLOSE.tooMuch, "too many connections waiting");
+    // When too many sockets are waiting to say hello, the one that has waited
+    // longest goes, not the newcomer. It used to be the newcomer: a stranger
+    // who knew the room id held every waiting place with silent sockets, and
+    // the claw's own reconnect was the one turned away (an outside review ran
+    // it, 12 Dec 2026). The claw and a real phone say hello at once, so they
+    // are never the one that has waited longest.
+    const waiting = this.live().filter((s) => s.att.role === "pending");
+    if (waiting.length > this.limits.maxPending) {
+      const oldest = waiting.filter((s) => s !== sock).sort((x, y) => x.att.at - y.att.at)[0];
+      return this.shut(oldest ?? sock, CLOSE.tooMuch, "too many connections waiting");
     }
   }
 
@@ -223,13 +231,16 @@ export class Room {
         }
         via = "token";
       } else if (typeof m.ticket === "string" && B64U43.test(m.ticket)) {
-        if (refusing) return this.shut(sock, CLOSE.tooMuch, "too many failed attempts; try again later");
         hash = await relayHash(m.ticket);
         const t = this.now();
         const tickets = claw.att.tickets.filter((x) => x.exp > t);
         const i = tickets.findIndex((x) => x.h === hash);
         if (i < 0) {
           claw.att = { ...claw.att, tickets };
+          // The lockout is for guesses. A ticket the claw issued is not one:
+          // refusing it too let twenty junk hellos stop the owner pairing a
+          // new phone for the whole window (an outside review, 12 Dec 2026).
+          if (refusing) return this.shut(sock, CLOSE.tooMuch, "too many failed attempts; try again later");
           return this.fail(sock, CLOSE.denied, "that pairing code is used or expired");
         }
         // Single use: spent the moment a phone shows it.

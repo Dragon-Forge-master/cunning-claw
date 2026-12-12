@@ -142,13 +142,30 @@ test("relay: frames are capped in size and rate, phones and waiting sockets in n
   await r.net.settle();
   assert.equal(r.closed.get(phones[2])?.code, CLOSE.bad);
   // Sockets that never say hello: the room stops taking more, and culls the slow ones.
-  const idle = Array.from({ length: LIMITS.maxPending + 1 }, () => r.open("phone"));
+  // Each opened a moment after the last, as real sockets are.
+  const idle = Array.from({ length: LIMITS.maxPending + 1 }, () => { r.clock.t += 5; return r.open("phone"); });
   await r.net.settle();
-  assert.equal(r.closed.get(idle.at(-1)!)?.code, CLOSE.tooMuch);
+  // The one that has waited longest makes room; the newcomer is not the one turned away.
+  assert.equal(r.closed.get(idle[0])?.code, CLOSE.tooMuch);
+  assert.equal(r.closed.has(idle.at(-1)!), false);
   r.clock.t += LIMITS.helloMs + 1;
   r.open("phone");
   await r.net.settle();
-  assert.equal(r.closed.get(idle[0])?.code, CLOSE.slow);
+  assert.equal(r.closed.get(idle[1])?.code, CLOSE.slow);
+});
+
+test("relay: silent sockets cannot keep the claw out of its own room", async () => {
+  // An outside review, 12 Dec 2026: eight sockets that never say hello, and
+  // the claw's reconnect was the ninth, closed with "too many waiting".
+  const r = await rig();
+  await r.claw();
+  for (let i = 0; i < LIMITS.maxPending; i++) { r.clock.t += 5; r.open("phone"); }
+  await r.net.settle();
+  r.clock.t += 5;
+  const back = r.open("claw");
+  await r.say(back, { t: "hello", role: "claw", secret: b64u(r.secret) });
+  assert.equal(r.closed.has(back), false, "the claw is let in");
+  assert.deepEqual(JSON.parse(back.got[0]), { t: "ready" });
 });
 
 test("relay: a room that keeps failing hellos stops listening to strangers for a while, never to its claw or its phones", async () => {
@@ -165,7 +182,15 @@ test("relay: a room that keeps failing hellos stops listening to strangers for a
   assert.equal(r.closed.get(next)?.code, CLOSE.tooMuch, "the next guess is not even checked");
   const ticket = r.open("phone");
   await r.say(ticket, { t: "hello", role: "phone", ticket: b64u(crypto.randomBytes(32)) });
-  assert.equal(r.closed.get(ticket)?.code, CLOSE.tooMuch, "nor is a pairing ticket");
+  assert.equal(r.closed.get(ticket)?.code, CLOSE.tooMuch, "nor is a made-up pairing ticket");
+  // A ticket the claw really issued is not a guess: the owner can still pair
+  // a new phone while strangers are locked out (an outside review, 12 Dec 2026).
+  const real = b64u(crypto.randomBytes(32));
+  await r.say(c, { t: "ticket", hash: await relayHash(real), ttl: 300 });
+  const pairing = r.open("phone");
+  await r.say(pairing, { t: "hello", role: "phone", ticket: real });
+  assert.equal(r.closed.has(pairing), false, "the owner's own pairing ticket gets through the lockout");
+  assert.deepEqual(JSON.parse(pairing.got[0]), { t: "ready" });
   // The lockout cannot be used to keep the owner out: a listed phone still
   // gets in, and the claw itself can still reconnect.
   const mine = r.open("phone");
