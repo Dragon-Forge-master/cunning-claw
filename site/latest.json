@@ -4,7 +4,7 @@
   "security": true,
   "summary": [
     "A security update: a second review found nine more ways round the cards and the sandbox. Please update.",
-    "A sandboxed command can no longer see the claw's own process, where its keys could be read.",
+    "He no longer reads the files where Linux shows a running program's keys, and his sandbox cannot see other programs.",
     "Git in a downloaded folder asks before it runs that folder's own programs.",
     "After reading outside content, a web address he wrote himself asks before it is opened.",
     "An email is sent only if it is still the one its card showed; two open drafts are refused.",
