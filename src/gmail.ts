@@ -365,7 +365,11 @@ export const GMAIL_DRAFT_JS = `(() => {
   // Head and tail, not just head: the unsubscribe line of a newsletter sits at
   // the bottom, and the consent guard (src/marketing.ts) reads it from here.
   const shown = body.length > 4000 ? body.slice(0, 3000) + "\\n…\\n" + body.slice(-1000) : body;
-  return { open: Boolean(body || subject || to), to, subject, body: shown };
+  // How many messages are being written at once. The card reads the first
+  // and Send goes to whichever has the caret, so with two open the card can
+  // describe one and the other be sent (tools.ts sendEmailStep refuses).
+  const composes = document.querySelectorAll('div[aria-label="Message Body"]').length;
+  return { open: Boolean(body || subject || to), to, subject, body: shown, composes };
 })()`;
 
 export function gmailFocusScript(field: "to" | "subject" | "body"): string {

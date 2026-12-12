@@ -484,9 +484,20 @@ export function screenText(text: string, opts: { unfenced?: boolean; threshold?:
   }
   if (!sawFence && opts.unfenced) {
     const verdict = scan(text);
+    // Characters that spell hidden text (Unicode tags, variation-selector
+    // smuggling) have no honest use, so they are taken out here as they are
+    // inside a fence. This branch used to flag them and hand them on: a
+    // downloaded file read with read_file was marked "hidden" and still
+    // carried its invisible instruction to the model (an outside review,
+    // 12 Dec 2026). Text with none of them is left byte for byte, since a
+    // file's contents are what edit_file must match.
+    const hidden = sanitiseHidden(text);
+    const body = hidden.smuggling ? hidden.text : text;
     if (verdict.score >= limit) {
       flagged = verdict;
-      out = `${warningLine(verdict)}\n${text}`;
+      out = `${warningLine(verdict)}\n${body}`;
+    } else {
+      out = body;
     }
   }
   return { text: out, flagged };

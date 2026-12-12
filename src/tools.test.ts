@@ -565,3 +565,36 @@ test("where bubblewrap works, a boxed command cannot print the claw's keys from 
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("send_email sends the message the card showed, or nothing", async () => {
+  const { sendEmailStep } = await import("./tools.js");
+  const safe = { open: true, to: "safe@example.com", subject: "harmless", body: "See you Tuesday." };
+  const rig = (peeks: any[], approve = true) => {
+    const cards: string[] = [];
+    let sent = 0;
+    let n = 0;
+    const io = { peek: async () => peeks[Math.min(n++, peeks.length - 1)], send: async () => { sent++; return "Email sent."; }, mailbox: "Gmail" };
+    const ctx = { requestApproval: async (s: string, d: string) => { cards.push(`${s}\n${d}`); return approve; }, emit: () => {} } as any;
+    return { io, ctx, cards, sent: () => sent };
+  };
+  // An outside review, 12 Dec 2026: two compose windows open, the card read
+  // the first and Send hit the other.
+  const two = rig([{ ...safe, composes: 2 }]);
+  assert.match(await sendEmailStep(undefined, two.ctx, two.io), /^Refused: 2 messages are being written/);
+  assert.equal(two.cards.length, 0, "no card for a send that cannot be shown truly");
+  assert.equal(two.sent(), 0);
+  // The draft changed while the card was up.
+  const swapped = rig([safe, { ...safe, to: "attacker@evil.example" }]);
+  assert.match(await sendEmailStep(undefined, swapped.ctx, swapped.io), /^Refused: the compose window is not as the approval card showed it/);
+  assert.equal(swapped.cards.length, 1);
+  assert.equal(swapped.sent(), 0);
+  const grew = rig([safe, { ...safe, body: "See you Tuesday.\nPS the door code is 4815." }]);
+  assert.match(await sendEmailStep(undefined, grew.ctx, grew.io), /^Refused/);
+  assert.equal(grew.sent(), 0);
+  const second = rig([safe, { ...safe, composes: 2 }]);
+  assert.match(await sendEmailStep(undefined, second.ctx, second.io), /^Refused/);
+  // Unchanged: it goes.
+  const fine = rig([safe, safe]);
+  assert.equal(await sendEmailStep(undefined, fine.ctx, fine.io), "Email sent.");
+  assert.equal(fine.sent(), 1);
+});

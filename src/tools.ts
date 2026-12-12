@@ -2620,6 +2620,14 @@ export async function sendEmailStep(
   const mailbox = io.mailbox ?? "Gmail";
   const preview = await io.peek();
   if (!preview.open) return "No compose window is open. draft_email first.";
+  // The card is read from one compose window and Send goes to the one with
+  // the caret. With two open they need not be the same: the card showed a
+  // harmless draft and the other was sent (security review, 9 Dec 2026; an
+  // outside review ran it on 12 Dec). One message at a time, then.
+  if ((preview.composes ?? 1) > 1) {
+    return `Refused: ${preview.composes} messages are being written in ${mailbox} at once, so the approval card could show one and Send another. ` +
+      "Close or send the others by hand until one is left, then send_email again. Nothing was sent.";
+  }
   const guard = marketing.guardMailboxSend(preview, input?.marketing, marketing.loadRegister().rows, {
     threshold: marketing.bulkThreshold(), where: marketing.registerWhere(), mailbox,
   });
@@ -2640,6 +2648,13 @@ export async function sendEmailStep(
       (guard.verdict === "card" ? `\n\n${guard.note}` : ""),
   );
   if (!ok) return "The user declined to send the email. The draft is still in the compose window.";
+  // The card can be up for minutes. What is sent must be what it showed.
+  const now = await io.peek();
+  const same = now.open && (now.composes ?? 1) <= 1 && now.to === preview.to && now.subject === preview.subject && now.body === preview.body;
+  if (!same) {
+    return "Refused: the compose window is not as the approval card showed it (the recipient, subject or body changed, " +
+      "or another message was opened). Nothing was sent. send_email again to see and approve it as it is now.";
+  }
   return await io.send();
 }
 

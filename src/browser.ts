@@ -1424,6 +1424,8 @@ export type ComposePreview = {
   toShown?: string;
   /** Outlook only: a reply's quoted history follows the body in the window. */
   quoted?: boolean;
+  /** How many messages are being written at once, where the mailbox can say. */
+  composes?: number;
 };
 
 export async function peekCompose(choice?: MailChoice): Promise<ComposePreview> {
@@ -1435,13 +1437,14 @@ export async function peekCompose(choice?: MailChoice): Promise<ComposePreview> 
   const tab = await gmailTab();
   if (!tab.ok) return { open: false, to: "", subject: "", body: "" };
   const draft = await evaluate(tab.s, GMAIL_DRAFT_JS) as {
-    open?: boolean; to?: string; subject?: string; body?: string;
+    open?: boolean; to?: string; subject?: string; body?: string; composes?: number;
   };
   return {
     open: Boolean(draft?.open),
     to: String(draft?.to ?? ""),
     subject: String(draft?.subject ?? ""),
     body: String(draft?.body ?? ""),
+    composes: Number(draft?.composes ?? 0) || undefined,
   };
 }
 

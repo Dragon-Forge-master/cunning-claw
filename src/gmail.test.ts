@@ -151,8 +151,9 @@ test("the compose preview keeps the end of a long body, where a newsletter's uns
         : sel.includes("subjectbox") ? field("News")
           : sel.includes("Message Body") ? { innerText: body } : null,
   };
-  const document = { querySelector: () => box };
-  const out = new Function("document", `return ${GMAIL_DRAFT_JS}`)(document) as { body: string; to: string };
+  const document = { querySelector: () => box, querySelectorAll: () => [box] };
+  const out = new Function("document", `return ${GMAIL_DRAFT_JS}`)(document) as { body: string; to: string; composes: number };
+  assert.equal(out.composes, 1, "one message being written");
   assert.equal(out.to, "ann@example.com");
   assert.ok(out.body.length < 4100);
   assert.match(out.body, /Unsubscribe: reply STOP$/);
