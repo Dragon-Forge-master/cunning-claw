@@ -1,28 +1,28 @@
 {
-  "version": "0.6.0",
-  "date": "2026-12-09",
+  "version": "0.6.1",
+  "date": "2026-12-12",
   "security": true,
   "summary": [
-    "A security review found ways round the approval cards; this release closes them. Please update.",
-    "The HUD now opens with a one-time key: start Cunning Claw from its icon and your browser is let in.",
-    "Pocket Claw moved to pocket.cunningclaw.com: a phone paired by QR pairs once more.",
-    "New: he reads other programs' windows, cracks on once you approve a plan, and can take a spoken yes.",
-    "Connectors are pinned: a tool whose description changes is held until you accept it.",
-    "On Linux, install passt so sandboxed commands cannot reach your own computer's services."
+    "A security update: a second review found nine more ways round the cards and the sandbox. Please update.",
+    "A sandboxed command can no longer see the claw's own process, where its keys could be read.",
+    "Git in a downloaded folder asks before it runs that folder's own programs.",
+    "After reading outside content, a web address he wrote himself asks before it is opened.",
+    "An email is sent only if it is still the one its card showed; two open drafts are refused.",
+    "Updating from 0.6.0 keeps your keys, settings and memory, and your browser stays let in."
   ],
-  "notes": "https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.6.0",
+  "notes": "https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.6.1",
   "downloads": {
-    "nsis-win-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/Cunning-Claw-Setup-0.6.0.exe",
-    "dmg-darwin-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/Cunning-Claw-0.6.0-mac-arm64.dmg",
-    "dmg-darwin-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/Cunning-Claw-0.6.0-mac-x64.dmg",
-    "appimage-linux-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/Cunning-Claw-0.6.0-linux-x86_64.AppImage",
-    "appimage-linux-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/Cunning-Claw-0.6.0-linux-aarch64.AppImage",
-    "deb-linux-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw_0.6.0_amd64.deb",
-    "deb-linux-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw_0.6.0_arm64.deb",
-    "archive-win-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw-0.6.0-win-x64.zip",
-    "archive-darwin-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw-0.6.0-darwin-arm64.zip",
-    "archive-darwin-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw-0.6.0-darwin-x64.zip",
-    "archive-linux-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw-0.6.0-linux-x64.tar.gz",
-    "archive-linux-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.0/cunningclaw-0.6.0-linux-arm64.tar.gz"
+    "nsis-win-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/Cunning-Claw-Setup-0.6.1.exe",
+    "dmg-darwin-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/Cunning-Claw-0.6.1-mac-arm64.dmg",
+    "dmg-darwin-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/Cunning-Claw-0.6.1-mac-x64.dmg",
+    "appimage-linux-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/Cunning-Claw-0.6.1-linux-x86_64.AppImage",
+    "appimage-linux-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/Cunning-Claw-0.6.1-linux-aarch64.AppImage",
+    "deb-linux-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw_0.6.1_amd64.deb",
+    "deb-linux-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw_0.6.1_arm64.deb",
+    "archive-win-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw-0.6.1-win-x64.zip",
+    "archive-darwin-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw-0.6.1-darwin-arm64.zip",
+    "archive-darwin-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw-0.6.1-darwin-x64.zip",
+    "archive-linux-x64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw-0.6.1-linux-x64.tar.gz",
+    "archive-linux-arm64": "https://github.com/Dragon-Forge-master/cunning-claw/releases/download/v0.6.1/cunningclaw-0.6.1-linux-arm64.tar.gz"
   }
 }
