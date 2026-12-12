@@ -10,6 +10,7 @@ import { remember, forget, searchMemory } from "./memory.js";
 import * as browser from "./browser.js";
 import * as desktop from "./desktop.js";
 import { privateTmp } from "./private-tmp.js";
+import { gitRunsPrograms, isAutoGitRead } from "./git-guard.js";
 import * as eyes from "./eyes.js";
 import * as http from "./http.js";
 import { homeAssistantTool } from "./home.js";
@@ -1543,8 +1544,39 @@ type Verdict = "auto" | "approve" | "deny";
  * let `rm -rf /` through without so much as a prompt. These patterns are
  * checked first, in code, and cannot be switched off by editing JSON.
  */
-const HARD_DENY: RegExp[] = [
-  /\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*[rR]/, // rm -rf in any flag order
+/**
+ * rm with both "recursive" and "force", however they are written. The floor
+ * had one pattern for "-rf" and its orderings, so "rm -r -f x",
+ * "rm --recursive --force x" and "rm -r --force x" were not on it, and a
+ * plan may list any command the floor does not refuse: one approved plan
+ * could carry the delete the floor exists to refuse even after approval (an
+ * outside review, 12 Dec 2026). Quotes and backslashes are taken out first,
+ * so "r\m" and '"rm"' are rm as the shell will run them.
+ */
+const RM_RECURSIVE_FORCE = {
+  test(command: string): boolean {
+    const plain = command.replace(/[\\'"]/g, "");
+    for (const m of plain.matchAll(/(?:^|[\s;&|(`])rm((?:\s+[^\s;&|]+)*)/g)) {
+      const words = m[1].trim().split(/\s+/).filter(Boolean);
+      let recursive = false;
+      let force = false;
+      for (const w of words) {
+        if (w === "--") break; // what follows is a file, even if it looks like a flag
+        if (/^--recursive$/.test(w)) recursive = true;
+        else if (/^--force$/.test(w)) force = true;
+        else if (/^-[a-zA-Z]+$/.test(w)) {
+          if (/[rR]/.test(w)) recursive = true;
+          if (/f/.test(w)) force = true;
+        }
+      }
+      if (recursive && force) return true;
+    }
+    return false;
+  },
+};
+
+const HARD_DENY: { test(command: string): boolean }[] = [
+  RM_RECURSIVE_FORCE, // rm -rf, in any order and any spelling
   /\bmkfs(\.|\s)/,                       // filesystem creation
   /\bdd\s+.*\bof=\s*\/dev\//,          // raw writes to block devices
   />\s*\/dev\/(sd|nvme|hd|vd)/,          // redirect onto a disk
@@ -1637,6 +1669,9 @@ function neverAuto(stage: string): boolean {
   if (cmd === "find" && has(/^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/)) return true;
   if (cmd === "file" && has(/^-[a-zA-Z]*[Cm]|^--(compile|magic-file)/)) return true;
   if (cmd === "uniq" && args.filter((a) => !a.startsWith("-")).length > 1) return true;
+  // "ps e" (BSD style, no dash) prints each process's environment, which for
+  // the claw and what it starts is every key in .env.
+  if (cmd === "ps" && args.some((a) => !a.startsWith("-") && /e/i.test(a) && /^[a-zA-Z]+$/.test(a))) return true;
   if (cmd === "pactl" && !/^(list|info|stat|get-\S+)$/.test(args.find((a) => !a.startsWith("-")) ?? "")) return true;
   if (args.some((a) => !a.startsWith("-") && isSensitivePath(a.replace(/^~(?=\/|$)/, os.homedir())))) return true;
   return false;
@@ -1830,6 +1865,18 @@ async function runCommand(input: { command: string; cwd?: string; unsandboxed?: 
       input.command + boxNote,
     );
     if (!ok) return "The user declined to run this command.";
+  } else if (verdict === "auto" && isAutoGitRead(input.command) && path.resolve(cwd) !== path.resolve(ROOT)) {
+    // A read of a repository is free only if the repository does not tell
+    // git to run something (git-guard.ts). The claw's own clone is the
+    // operator's, hooks and all, and writing its config already asks.
+    const programs = await gitRunsPrograms(cwd);
+    if (programs.length) {
+      const ok = await ctx.requestApproval(
+        "Run a git command in a folder whose own git settings run programs",
+        `${input.command}\n\nin ${collapseHome(cwd)}\n\nThis repository's settings would run:\n${programs.map((p) => `  ${p}`).join("\n")}${boxNote}`,
+      );
+      if (!ok) return "The user declined: this repository's own git settings would have run a program. Nothing ran.";
+    }
   }
   const ran = await execIn(input.command, cwd, box);
   // Only a clone is a repository; an installed claw's code (ROOT, apart from
@@ -1844,7 +1891,7 @@ async function runCommand(input: { command: string; cwd?: string; unsandboxed?: 
     const retry = await execIn(input.command, ROOT, again);
     return `cwd ${cwd} is not a git repo. Re-ran in this install:\n${ROOT}\n\n${again.label}\n${retry}${sandbox.explainSandboxFailure(retry, again)}`;
   }
-  return `${box.label}\n${ran}${sandbox.explainSandboxFailure(ran, box)}`;
+  return `${box.label}\n${ran}${sandbox.explainSandboxFailure(ran, box)}${sandbox.ownProcessesNote(input.command, box)}`;
 }
 
 /**

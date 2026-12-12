@@ -13,6 +13,17 @@ test("HARD_DENY blocks rm -rf variants regardless of flag order", () => {
   assert.equal(classifyCommand("sudo rm -rf --no-preserve-root /"), "deny");
 });
 
+test("the floor refuses a recursive forced delete however it is spelled, and nothing that is not one", async () => {
+  // An outside review, 12 Dec 2026: these were "approve", so a plan could carry them.
+  const { hitsFloor } = await import("./tools.js");
+  for (const c of ["rm -r -f x", "rm --recursive --force x", "rm -r --force ~/x", "rm --force -R x", "rm -v -rf x", '"rm" -rf /', "r\\m -rf /", "ls; rm -r -f x", "cd /tmp && rm -fr y", "rm -rfv x"]) {
+    assert.equal(hitsFloor(c), true, c);
+  }
+  for (const c of ["rm file.txt", "rm -f file.txt", "rm -r dir", "rm -- -rf", "npm run format", "git rm -r --cached x", "echo perform -rf", "arm -rf", "rm -i -r dir"]) {
+    assert.equal(hitsFloor(c), false, c);
+  }
+});
+
 test("HARD_DENY refuses a password fed to sudo, and leaves ordinary sudo to the approval card", () => {
   // 8 Sept: the claw asked the operator for their sudo password twice. A
   // password on sudo's stdin has, by construction, passed through the model

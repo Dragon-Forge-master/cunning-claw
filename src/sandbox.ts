@@ -118,6 +118,17 @@ export const DEFAULT_HIDDEN = [
 ];
 
 /**
+ * Git settings passed in the environment: GIT_CONFIG_COUNT with a
+ * GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n for each. They go as a set. The
+ * names with KEY in them match SECRET_NAME and were dropped while the count
+ * and the values stayed, and git then refuses to start at all ("missing
+ * config key GIT_CONFIG_KEY_0"): on a machine that sets them, every git
+ * command in the box failed (found on the build machine, 12 Dec 2026). A
+ * value may also be a token (http.extraheader), so none is kept.
+ */
+const GIT_ENV_CONFIG = /^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)$/;
+
+/**
  * Environment variables a sandboxed command must not inherit.
  *
  * Hiding the .env FILE was not enough: config.ts loads it into process.env at
@@ -144,7 +155,7 @@ export function sandboxEnv(
     if (v === undefined) continue;
     const agent = k === "SSH_AUTH_SOCK" || k === "SSH_AGENT_PID";
     const session = SESSION_VARS.includes(k) && !(agent && opts.keepSshAgent);
-    if (drop.has(k) || SECRET_NAME.test(k) || session) removed.push(k);
+    if (drop.has(k) || SECRET_NAME.test(k) || session || GIT_ENV_CONFIG.test(k)) removed.push(k);
     else out[k] = v;
   }
   return { env: out, removed: removed.sort() };
@@ -463,12 +474,18 @@ export function stripNetNoise(stderr: string): string {
 /**
  * The bubblewrap argv. The command is one argument after `-c`, never spliced.
  *
- * Not --unshare-all: that includes the PID namespace, and inside one `ps`,
- * `top` and `pgrep` — auto-approved, and how the claw answers "what is eating
- * my CPU" — see three processes and report a quiet machine. A wrong answer
- * that looks right is worse than a refusal. Sharing PIDs also means no fresh
- * procfs can be mounted, so /proc comes in read-only with the root bind. The
- * rest is unshared; --die-with-parent makes the timeout's kill reach the
+ * The box has processes of its own and a /proc of its own. It used to share
+ * the machine's, so that `ps` and `top` in the box could answer "what is
+ * eating my CPU". But a shared /proc is every process's environment for the
+ * reading: `cat /proc/<the claw's pid>/environ` handed a boxed command every
+ * key in .env and the HUD's token, which is the one thing sandboxEnv exists
+ * to withhold, and Chrome and the connectors the claw starts carry the same
+ * environment (an outside review, 12 Dec 2026). There is no hiding one
+ * process at a time: more start after the box does. So ps in the box now
+ * shows the box (ownProcessesNote says so on the result, since a quiet
+ * machine that looks right is worse than a refusal), and the machine's own
+ * processes come from system_status, which the claw reads itself with no
+ * environment column. The rest is unshared too; --die-with-parent makes the timeout's kill reach the
  * command, and --new-session stops it pushing keystrokes into a terminal
  * through TIOCSTI. /dev is a fresh minimal one: no disks, no camera. There is
  * no --chdir: with / bound whole, bwrap keeps the cwd it was spawned in, so a
@@ -479,10 +496,10 @@ export function bwrapArgs(o: BoxSpec): string[] {
   assertSafe([...o.writable, ...o.readOnly, ...hidden.dirs, ...hidden.files, o.shell]);
   const a = [
     "--die-with-parent", "--new-session",
-    "--unshare-user-try", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try",
+    "--unshare-user-try", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try", "--unshare-pid",
   ];
   if (!o.network) a.push("--unshare-net");
-  a.push("--ro-bind", "/", "/", "--dev", "/dev");
+  a.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc");
   if (o.resolv) {
     assertSafe([o.resolv.file, o.resolv.over]);
     a.push("--ro-bind", o.resolv.file, o.resolv.over);
@@ -745,6 +762,19 @@ export function cardNote(plan: Plan, home = os.homedir()): string {
 }
 
 /**
+ * What to add to the result of a command that lists processes, when it ran in
+ * the box: it saw the box's own, not the machine's.
+ */
+export function ownProcessesNote(command: string, plan: Plan): string {
+  if (plan.kind !== "sandboxed" || plan.engine !== "bwrap") return "";
+  if (!/(^|[|;&]\s*)(ps|top|htop|pgrep|pidof|pstree|kill|pkill|killall)\b/.test(command.trim())) return "";
+  return (
+    "\n\n[sandbox] A sandboxed command sees only its own processes, so this is not the machine's list. " +
+    "For what is running on this computer and what is using it, call system_status."
+  );
+}
+
+/**
  * Say so when a failure is the sandbox's doing. Left unexplained, "Read-only
  * file system" sends a model hunting for a different path, a sudo, or a way
  * round — exactly the wrong lesson. The only way out is the card.
@@ -912,7 +942,7 @@ export function sandboxSummary(): string {
     return "shell sandbox still being checked";
   }
   return settled.engine
-    ? `shell commands run sandboxed (${ENGINE_NAME[settled.engine]}) — pass unsandboxed: true only when one must write outside it`
+    ? `shell commands run sandboxed (${ENGINE_NAME[settled.engine]}) — pass unsandboxed: true only when one must write outside it${settled.engine === "bwrap" ? "; a sandboxed command sees only its own processes, so use system_status for the machine's" : ""}`
     : `shell unsandboxed (${settled.why})`;
 }
 

@@ -113,8 +113,10 @@ test("bwrap argv: read-only root, chosen binds, real ps, and the command as one 
   assert.deepEqual(a.slice(a.indexOf("--dev"), a.indexOf("--dev") + 2), ["--dev", "/dev"]);
   assert.ok(a.join("\0").includes(["--bind", "/home/owner/proj", "/home/owner/proj"].join("\0")));
   assert.deepEqual(a.slice(-4), ["--", "/bin/bash", "-c", command], "the command is never split or spliced");
-  // ps is auto-approved: a private PID namespace would make it report a quiet machine.
-  assert.ok(!a.includes("--unshare-pid") && !a.includes("--unshare-all"));
+  // Processes and /proc of its own: a shared /proc is every process's environment to read.
+  assert.ok(a.includes("--unshare-pid"));
+  assert.deepEqual(a.slice(a.indexOf("--proc"), a.indexOf("--proc") + 2), ["--proc", "/proc"]);
+  assert.ok(a.indexOf("--proc") > a.indexOf("--ro-bind"), "the fresh /proc goes over the bound one");
   assert.ok(!a.includes("--unshare-net"), "network on by default");
   assert.ok(bwrapArgs({ writable: [], readOnly: [], network: false, shell: "/bin/sh", command: "x" }).includes("--unshare-net"));
   assert.throws(() => bwrapArgs({ writable: ['/tmp/a"b'], readOnly: [], network: true, shell: "/bin/sh", command: "x" }));
@@ -644,4 +646,56 @@ test("pasta really keeps a boxed command off this machine's own ports", { skip: 
   } finally {
     server.close();
   }
+});
+
+test("bubblewrap really keeps a boxed command out of every other process's environment", { skip: live.engine !== "bwrap" ? `no usable bubblewrap: ${live.why}` : false }, async () => {
+  // An outside review, 12 Dec 2026: the box shared the machine's /proc, so
+  // "cat /proc/<the claw's pid>/environ" read every key in .env.
+  const { spawn } = await import("node:child_process");
+  const MARK = "EXAMPLEfake-environ-secret-not-real";
+  const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { env: { ...process.env, CLAW_TEST_SECRET: MARK }, stdio: "ignore" });
+  try {
+    await new Promise((r) => setTimeout(r, 300));
+    const pid = holder.pid;
+    // On the host it is there to read, which is the hole.
+    assert.match(fs.readFileSync(`/proc/${pid}/environ`, "utf-8"), new RegExp(MARK));
+    const run = (command: string) => execFileAsync("bwrap", bwrapArgs({ writable: [], readOnly: [], network: false, shell: "/bin/sh", command }), { timeout: 20000 })
+      .then((r) => r.stdout + r.stderr, (e) => String(e.stdout ?? "") + String(e.stderr ?? ""));
+    const byPid = await run(`cat /proc/${pid}/environ 2>&1 | tr '\\0' '\\n'`);
+    assert.doesNotMatch(byPid, new RegExp(MARK), "not by the holder's pid");
+    const sweep = await run("cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c CLAW_TEST_SECRET; true");
+    assert.equal(sweep.trim(), "0", "not by reading every process there is");
+    // It has processes of its own, and few of them.
+    const mine = await run("ls /proc | grep -c '^[0-9]'");
+    assert.ok(Number(mine.trim()) < 10, `the box sees ${mine.trim()} processes`);
+  } finally {
+    holder.kill();
+  }
+});
+
+test("a process's environment is a sensitive path, and listing processes in the box says whose they are", async () => {
+  const { isSensitivePath } = await import("./paths.js");
+  const { ownProcessesNote, decide, sandboxSettings } = await import("./sandbox.js");
+  for (const p of ["/proc/1/environ", "/proc/self/environ", "/proc/4242/mem", "/proc/self/task/7/environ", "/proc/1/root/etc/hostname", "/proc/1/cwd/.env", "/proc/1/fd/3", "/proc/self/maps"]) {
+    assert.equal(isSensitivePath(p), true, p);
+  }
+  for (const p of ["/proc/cpuinfo", "/proc/meminfo", "/proc/loadavg", "/proc/1/status", "/proc/1/cmdline"]) assert.equal(isSensitivePath(p), false, p);
+  const box = decide({
+    settings: sandboxSettings({}), detection: { engine: "bwrap", why: "", fix: "" }, unsandboxed: false,
+    writes: { writable: [], readOnly: [], skipped: [], cwdNote: "" }, shell: "/bin/sh", command: "ps aux", home: "/home/owner",
+  });
+  assert.match(ownProcessesNote("ps aux | head", box), /only its own processes/);
+  assert.match(ownProcessesNote("ls; top -b -n 1", box), /system_status/);
+  assert.equal(ownProcessesNote("ls -la", box), "");
+});
+
+test("git settings passed in the environment are dropped as a set, never half of one", async () => {
+  const { sandboxEnv } = await import("./sandbox.js");
+  const { env, removed } = sandboxEnv({ PATH: "/usr/bin", GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "http.extraheader", GIT_CONFIG_VALUE_1: "AUTHORIZATION: bearer EXAMPLEfake", GIT_AUTHOR_NAME: "x" }, []);
+  for (const k of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"]) {
+    assert.ok(!(k in env), k);
+    assert.ok(removed.includes(k), k);
+  }
+  assert.equal(env.PATH, "/usr/bin");
+  assert.equal(env.GIT_AUTHOR_NAME, "x", "an ordinary git variable stays");
 });

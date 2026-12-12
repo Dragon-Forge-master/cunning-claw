@@ -65,6 +65,15 @@ const SENSITIVE: RegExp[] = [
   /\.ssh\/.*(id_|authorized_keys)/,
   /\/root\//,
 
+  // A process's environment, memory and open files. .env is loaded into the
+  // claw's own environment and inherited by what it starts (Chrome, the
+  // connectors), so /proc/<pid>/environ is .env under another name: it was
+  // readable by read_file, and "cat" of it was auto-approved (an outside
+  // review, 12 Dec 2026). root/ and cwd/ are doors to the whole file system
+  // under a name the other patterns do not see.
+  /^\/proc\/[^/]+\/(task\/[^/]+\/)?(environ|mem|auxv|stack|syscall|pagemap|maps|smaps|io)$/,
+  /^\/proc\/[^/]+\/(task\/[^/]+\/)?(fd|fdinfo|map_files|root|cwd)(\/|$)/,
+
   // Secret stores, whole directories.
   /(^|\/)\.ssh(\/|$)/,
   /(^|\/)\.gnupg(\/|$)/,

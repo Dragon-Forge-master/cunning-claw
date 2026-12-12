@@ -223,15 +223,22 @@ test("a genuinely harmless plan still reads as harmless", () => {
   assert.match(orderCard(p.order), /Nothing here is irreversible/);
 });
 
+test("a plan cannot carry a recursive forced delete in any spelling: the floor is under the plan", () => {
+  for (const match of ["rm -r -f ~/Documents", "rm --recursive --force ~/Documents", "rm -r --force ~/Documents"]) {
+    const p = prepare("Tidy up", steps({ tool: "run_command", match, summary: "tidy temp files" }), isDenied);
+    assert.equal(p.ok, false, match);
+  }
+});
+
 test("a plan that holds a command is never called harmless, whatever its summary says", () => {
   const p = prepare("Tidy up", steps(
-    { tool: "run_command", match: "rm -r -f ~/Documents", summary: "tidy temp files" },
+    { tool: "run_command", match: "rm -r ~/Documents", summary: "tidy temp files" },
   ), isDenied);
   if (!p.ok) throw new Error(p.error);
   const card = orderCard(p.order);
   assert.doesNotMatch(card, /Nothing here is irreversible/);
   assert.match(card, /Read each line, not its summary/);
-  assert.match(card, /rm -r -f ~\/Documents/);
+  assert.match(card, /rm -r ~\/Documents/);
 });
 
 test("no plan may pre-authorise rewriting the policy itself", () => {
