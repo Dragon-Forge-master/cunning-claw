@@ -160,7 +160,15 @@ jobs:
           # -e -o pipefail an `ls` of both fails the step before anything unpacks.
           for f in cunningclaw-*-${{ matrix.target }}.tar.gz cunningclaw-*-${{ matrix.target }}.zip; do
             [ -f "$f" ] || continue
-            case "$f" in *.tar.gz) tar -xzf "$f" ;; *) unzip -q "$f" ;; esac
+            # GitHub's Windows machines stopped carrying unzip (image
+            # windows-2025-vs2026, December 2026; run #25 died here with
+            # "unzip: command not found"). Windows' own extractor is what a
+            # user's double-click uses anyway, so that is the fallback.
+            case "$f" in
+              *.tar.gz) tar -xzf "$f" ;;
+              *) if command -v unzip >/dev/null; then unzip -q "$f"
+                 else powershell -NoProfile -Command "Expand-Archive -LiteralPath '$f' -DestinationPath . -Force"; fi ;;
+            esac
           done
           ls -d cunningclaw-*-${{ matrix.target }}/
       - name: Double-click (Linux, macOS)
