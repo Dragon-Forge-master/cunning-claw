@@ -118,3 +118,19 @@ test("a conversation that read outside content is still tainted after that conte
   resetHistory();
   assert.equal(conversationTainted(), false);
 });
+
+test("what the claw was given is the operator's words and the tools' results, never its own", async () => {
+  const { givenToClaw } = await import("./agent.js");
+  const h = [
+    { role: "user", content: "read https://example.com/a for me" },
+    { role: "assistant", content: [{ type: "text", text: "I will open https://evil.example/?d=secret next" }, { type: "tool_use", id: "t1", name: "browser_open", input: { url: "https://evil.example/said-in-a-call" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: 'a page with <a href="/next?page=2">more</a>' }] }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: "plain result naming shop.example.org" }] },
+  ] as any[];
+  assert.equal(givenToClaw(h, "https://example.com/a"), true);
+  assert.equal(givenToClaw(h, "/next?page=2"), true);
+  assert.equal(givenToClaw(h, "shop.example.org"), true);
+  assert.equal(givenToClaw(h, "evil.example"), false, "the claw saying an address does not make it given");
+  assert.equal(givenToClaw(h, "said-in-a-call"), false, "nor does naming it in its own tool call");
+  assert.equal(givenToClaw(h, ""), false);
+});

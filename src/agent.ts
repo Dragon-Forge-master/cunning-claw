@@ -548,6 +548,33 @@ function setCarriedTaint(on: boolean): void {
   }
 }
 
+/**
+ * Was this exact text given to the claw: typed by the operator, or returned
+ * by a tool? The claw's own words and its own tool calls are not looked at,
+ * or it could write an address in a reply and then count it as given
+ * (outbound.ts is what asks).
+ */
+export function givenToClaw(messages: Msg[], needle: string): boolean {
+  if (!needle) return false;
+  for (const m of messages) {
+    if (m.role !== "user") continue;
+    if (typeof m.content === "string") {
+      if (m.content.includes(needle)) return true;
+      continue;
+    }
+    for (const block of m.content as any[]) {
+      if (block?.type === "text" && String(block.text ?? "").includes(needle)) return true;
+      if (block?.type === "tool_result") {
+        const body = typeof block.content === "string"
+          ? block.content
+          : (block.content ?? []).map((b: any) => (b?.type === "text" ? b.text : "")).join("\n");
+        if (body.includes(needle)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The whole conversation's taint: what is in the window, or what was. */
 export function conversationTainted(): boolean {
   return carriedTaint || historyIsTainted(history);
@@ -983,6 +1010,7 @@ export async function runTurn(
     },
     emit: events.emit,
     tainted: () => conversationTainted(),
+    heard: (needle) => givenToClaw(history, needle),
   };
 
   // Ouroboros guard (from the Quantum Coherence Kernel): an agent that retries

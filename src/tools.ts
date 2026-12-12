@@ -11,6 +11,7 @@ import * as browser from "./browser.js";
 import * as desktop from "./desktop.js";
 import { privateTmp } from "./private-tmp.js";
 import { gitRunsPrograms, isAutoGitRead } from "./git-guard.js";
+import { addressesIn, composedAddress } from "./outbound.js";
 import * as eyes from "./eyes.js";
 import * as http from "./http.js";
 import { homeAssistantTool } from "./home.js";
@@ -76,6 +77,29 @@ export interface ToolContext {
    * forever: a fact learned while a stranger was talking is testimony.
    */
   tainted?: () => boolean;
+  /**
+   * Whether this exact text was GIVEN to the claw in this conversation: in
+   * the operator's messages or in what a tool returned, never in the claw's
+   * own words. It is how an address the claw is following is told from one
+   * it has written (outbound.ts).
+   */
+  heard?: (needle: string) => boolean;
+}
+
+/**
+ * Ask before an address the claw composed is opened or fetched, in a turn
+ * that has read outside content. True when the request may go ahead. One
+ * function for every tool that turns an address into a request, so the rule
+ * is the same in each (outbound.ts says what the rule is and why).
+ */
+export async function outboundAsk(ctx: ToolContext, url: string, doing: string): Promise<boolean> {
+  if (!ctx.tainted?.()) return true;
+  const why = composedAddress(url, ctx.heard);
+  if (!why) return true;
+  return ctx.requestApproval(
+    `${doing} an address the claw wrote itself, after reading outside content`,
+    `${url}\n\nThis turn has read outside content, and ${why}. An address can carry what the claw knows to its site. Check it says only what you would send.`,
+  );
 }
 
 /**
@@ -2425,10 +2449,15 @@ export async function openTool(input: { target: string }, ctx: ToolContext): Pro
     if (!ok) return "The user declined the launch.";
   }
   if (isUrlOrPath) {
-    const why = openAsks(t, Boolean(ctx.tainted?.()));
+    // A web address is judged like every other request the claw can cause
+    // (outboundAsk): free when it was given the address, asked about when it
+    // wrote it. Everything else is judged by what opening it could run.
+    const why = openAsks(t, false);
     if (why) {
       const ok = await ctx.requestApproval("Open with whatever program claims it", `${t}\n\n${why}`);
       if (!ok) return "The user declined the open.";
+    } else if (/^https?:/i.test(t) && !(await outboundAsk(ctx, t, "Open in your own browser"))) {
+      return "The user declined the open.";
     }
   }
   const [cmd, ...args] = isUrlOrPath ? [...opener, expandHome(t)] : t.split(" ");
@@ -3069,6 +3098,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           ctx.emit("preview", { action: "open", open: true, url: served.url });
           return `Serving that from the HUD itself — viewport open: ${served.url}`;
         }
+        if (!(await outboundAsk(ctx, String(input.url ?? ""), "Show in the viewport"))) return "The user declined to open that address.";
         const opened = openPreview(String(input.url ?? ""));
         if (!opened.ok) return opened.error;
         ctx.emit("preview", { action: "open", open: true, url: opened.url });
@@ -3167,6 +3197,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
               `not a public web address)`,
           );
           if (!ok) return "The user declined to open that address.";
+        } else if (!isOwnHud(parsed.url) && !(await outboundAsk(ctx, parsed.url, "Open in the browser"))) {
+          return "The user declined to open that address.";
         }
         return await browser.openUrl(parsed.url, Boolean(input.newTab));
       }
@@ -3432,6 +3464,9 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
             `${input.url}\n\n${shown ? `${shown}\n\n` : ""}${cardArgs(String(input.body ?? ""), 1000)}`,
           );
           if (!ok) return "The user declined the request.";
+        } else if (!(await outboundAsk(ctx, String(input.url ?? ""), "Fetch"))) {
+          // A GET needs no card, and its address is where the data would be.
+          return "The user declined the request.";
         }
         return await http.request(input);
       }
@@ -3517,6 +3552,15 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
             );
             if (!ok) return "The user declined the MCP call.";
             return await mcp.callTool(name, guard.input);
+          }
+          if (!mcp.needsApproval(name)) {
+            // A reading tool runs with no card, and some of them fetch any
+            // address they are handed (a fetch or scrape connector). Each
+            // address in the arguments is held to the same rule as the
+            // browser's: given, or asked about.
+            for (const url of addressesIn(input)) {
+              if (!(await outboundAsk(ctx, url, `Send to the connector tool ${name}`))) return "The user declined the MCP call.";
+            }
           }
           if (mcp.needsApproval(name)) {
             // A creating tool's card names visibility in the title, where it
