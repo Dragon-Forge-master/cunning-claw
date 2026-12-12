@@ -28,6 +28,22 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
 }
 
+/**
+ * Wait until the expected thing holds, or fail naming it. settle() counts
+ * turns of the event loop, and what this file waits on (git making a
+ * worktree, a child closing) also crosses real file-system calls, which a
+ * loaded machine can take longer over than 200 turns. "past maxParallel a
+ * job is queued" failed that way one full run in three on the build machine
+ * on 12 Dec 2026, and passed alone. The same cure as relay-fake's until().
+ */
+async function until(cond: () => boolean, what: string, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for: ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 interface FakeChild extends ChildLike {
   stdinText(): string;
   say(...msgs: unknown[]): void;
@@ -420,9 +436,11 @@ test("past maxParallel a job is queued, and starts when a slot frees", async () 
   assert.equal(h.registry.list()[0].state, "queued");
   h.spawns[0].child.say(RESULT);
   await h.spawns[0].child.close(0);
-  await settle();
+  await until(() => h.spawns.length >= 2, "the queued job to take the freed slot");
   // Two queued jobs released at once: only one may take the slot, even while
-  // git is still making the first one's worktree.
+  // git is still making the first one's worktree. The fixed wait after the
+  // slot is taken is the point here: it is time for a wrong third to start.
+  await settle();
   assert.equal(h.spawns.length, 2, "the queued job took the freed slot, and only one did");
 });
 
