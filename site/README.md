@@ -62,6 +62,12 @@ before the rebrand.
   caption says "Picture made with AI"; the original is `docs/assets/green-man-original.jpg`.
   The two light layers are cut from it with ffmpeg: a pixel is kept by how much more green and
   blue it has than red (the glow), or more red than blue in the bottom-right corner (the lamp).
+  Over the layers lies `green-man-loop.mp4` (1.7 MB, 1280×720, silent, 19 s): a ten-second
+  clip of the same carving, made with Gemini by the founder the same day, played forwards
+  and then backwards so the loop has no seam (ffmpeg: trim, reverse, concat, crf 31). It is the
+  one `.mp4` in git (`.gitignore` excepts it). The page gives it no address: `home.js` sets
+  one when the band comes on screen, and never for a visitor who asked for less motion or to
+  save data, so with scripts off the band is the layered picture.
   To change the picture, replace the original and cut all six again, or the light will not sit
   on the carving. The Green Man is folklore, not the claw's mark and not a feature; the caption
   says what he is and where the name comes from (Lady Raglan's article of 1939, which began

@@ -50,6 +50,8 @@ __pycache__/
 
 # Marketing video is served straight from the Pages deploy, never git.
 site/*.mp4
+# The Green Man's loop is small (under 2 MB), silent and part of the page.
+!site/green-man-loop.mp4
 
 # text-to-cad runtime is fetched by setup, not committed
 workspace/skills/cad/scripts/

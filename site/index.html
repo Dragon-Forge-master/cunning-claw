@@ -185,18 +185,25 @@ Best wishes</pre>
 </section>
 
 <!-- The watcher: one picture, in three layers so its own light can move
-     (site.css, .watcher). The Green Man is folklore, not a feature: he is
+     (site.css, .watcher), and a short film of the same carving over them. The Green Man is folklore, not a feature: he is
      here because a face kept over a door has the job the fence and the cards
      have. The picture was made with AI and the caption says so. -->
 <section class="watcher" data-band="machine" aria-labelledby="watcher-h">
   <div class="watcher-pic" role="img" aria-label="A Green Man, a face of oak leaves carved in dark wood, on an old stone wall in a server room. The veins of his leaves glow cyan like circuits, cables run into the carving like roots, and a brass lantern burns on the floor.">
     <div class="layer base"></div><div class="layer glow"></div><div class="layer lamp"></div>
+    <!-- The same carving, moving: ten seconds played forwards and then back, so
+         it has no seam. It has no src: home.js gives it one only when the band
+         is on screen, and never for a visitor who asked for less motion or to
+         save data. Until then, and with scripts off, the layers above are the
+         picture. No sound, no controls: it is the picture, not a film to watch. -->
+    <video class="watcher-film" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1" data-src="green-man-loop.mp4"></video>
   </div>
   <div class="watcher-shade" aria-hidden="true"></div>
   <div class="wrap">
+    <p class="label">The Green Man · a watcher from old folklore, not the claw</p>
     <h2 id="watcher-h">Something old keeps watch over something new.</h2>
     <p class="lede">Every email, web page and file he reads is fenced off as a stranger's words. Anything that sends, spends, publishes or deletes stops at a card and waits for your yes.</p>
-    <p class="small">The Green Man is a leaf-faced carving found in old churches. He got his name in 1939, in an article that began with the carvings at Llangwm in Monmouthshire. Picture made with AI. <a href="/security">How the watch is kept</a></p>
+    <p class="small">The Green Man is a leaf-faced carving found in old churches. He got his name in 1939, in an article that began with the carvings at Llangwm in Monmouthshire. Picture and film made with AI. <a href="/security">How the watch is kept</a></p>
   </div>
 </section>
 

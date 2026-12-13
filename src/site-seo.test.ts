@@ -87,7 +87,9 @@ test("seo: every image says what it shows, and every film has captions and a pos
     // Comments aside: one of them explains why the mark is an <img>, and is not one.
     for (const [tag] of site(rel).replace(/<!--[\s\S]*?-->/g, "").matchAll(/<img\b[^>]*>/g)) assert.match(tag, /\salt="/, `${rel}: an image with no alt attribute: ${tag.slice(0, 80)}`);
   }
-  const videos = [...site("index.html").matchAll(/<video\b([^>]*)>([\s\S]*?)<\/video>/g)];
+  // Films to watch. The Green Man's loop is a picture that moves: silent, hidden
+  // from readers, and held to its own rules in "the watcher" below.
+  const videos = [...site("index.html").matchAll(/<video\b([^>]*)>([\s\S]*?)<\/video>/g)].filter(([, attrs]) => !/class="watcher-film"/.test(attrs));
   assert.ok(videos.length >= 3, "the three films");
   for (const [, attrs, inner] of videos) {
     const poster = (attrs.match(/poster="([^"]+)"/) || [])[1];
@@ -111,7 +113,20 @@ test("the watcher: every picture the Green Man band names is in site/, it holds 
   const html = site("index.html");
   const section = html.slice(html.indexOf('<section class="watcher"'), html.indexOf("<!-- 2. Films."));
   assert.match(section, /role="img" aria-label="[^"]{60,}"/, "the picture is described for a reader who cannot see it");
-  assert.match(section, /Picture made with AI\./, "the caption says how the picture was made");
+  assert.match(section, /Picture and film made with AI\./, "the caption says how the picture and the film were made");
+  // The film: nothing is fetched until home.js decides, it cannot make a sound, and a reader is not told of it.
+  const film = (section.match(/<video\b[^>]*class="watcher-film"[^>]*>/) || [""])[0];
+  assert.ok(film, "the band has its film");
+  assert.doesNotMatch(film, /\ssrc=|autoplay/, "no address and no autoplay in the page: the script gives it one when the band is seen");
+  for (const need of ["muted", "loop", "playsinline", 'preload="none"', 'aria-hidden="true"']) assert.ok(film.includes(need), `the film is ${need}`);
+  const loop = (film.match(/data-src="([^"]+)"/) || [])[1];
+  assert.ok(loop && inSite(loop), `the film ${loop} is in site/`);
+  assert.ok(fs.statSync(path.join(root, "site", loop!)).size < 2_500_000, "the loop stays small enough to be part of a page");
+  const js = site("home.js");
+  const block = js.slice(js.indexOf("The Green Man's film"), js.indexOf("The menu (narrow screens)"));
+  assert.match(block, /prefers-reduced-motion: reduce/, "no film for a visitor who asked for less motion");
+  assert.match(block, /saveData/, "no film for a visitor saving data");
+  assert.match(css, /prefers-reduced-motion:reduce\)\{[^}]*\}[^@]*\.watcher-film\{display:none\}/, "and the stylesheet hides it too");
   assert.match(section, /href="\/security"/);
 });
 

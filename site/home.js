@@ -4,7 +4,8 @@
 //
 // External because the CSP allows no inline script (site/_headers). Every state
 // is already in the HTML: this file only shows, hides and relabels. It writes
-// no markup, sets no URL it did not read from the page, and makes no request.
+// no markup, sets no URL it did not read from the page, and makes no request
+// but one: the Green Man's film, from this site, once its band is on screen.
 // With scripts off the page is complete; each block below returns quietly when
 // the element it looks for is absent, so other pages can load this file too.
 (function () {
@@ -166,6 +167,27 @@
       // The line sits near the foot of the page, as it did in the film: bring it into the frame.
       if (open && page) page.scrollTop = page.scrollHeight;
     });
+  }
+
+  // --- The Green Man's film -------------------------------------------------
+  // The band is a picture until this runs. The film is fetched only when the
+  // band comes on screen, and not at all for a visitor who asked for less
+  // motion or to save data; it stops when the band leaves the screen. The
+  // address is the one written on the element (data-src), on this site.
+  var film = one(".watcher-film");
+  if (film && "IntersectionObserver" in window) {
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var saving = navigator.connection && navigator.connection.saveData;
+    if (!still && !saving) {
+      film.addEventListener("playing", function () { film.classList.add("on"); });
+      new IntersectionObserver(function (entries) {
+        var seen = entries[0].isIntersecting;
+        if (seen && !film.getAttribute("src")) film.setAttribute("src", film.getAttribute("data-src"));
+        // play() is refused where a browser will not start a film unasked; the picture stays.
+        if (seen) { var p = film.play(); if (p && p.catch) p.catch(function () {}); }
+        else film.pause();
+      }, { rootMargin: "200px" }).observe(film);
+    }
   }
 
   // --- The menu (narrow screens) ----------------------------------------------
