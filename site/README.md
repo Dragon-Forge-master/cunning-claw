@@ -54,6 +54,18 @@ before the rebrand.
   play nothing. Their posters (`poster-*-1200.webp`, composed title cards) and
   captions (`*.vtt`) are small and are committed. No film is fetched until
   the visitor presses play (`preload="none"`).
+- **The Green Man band** (`.watcher`, under the first screen of `index.html`) is one picture in
+  three layers, so its own light can move without a film: `green-man-2000.webp` (the carving),
+  `green-man-glow-2000.webp` (only its cyan light) and `green-man-lamp-2000.webp` (only the
+  lantern's flame), each with a `-1000` copy for narrow screens. About 370 KB at the large size.
+  The picture was made with Google's Gemini by the founder on 13 December 2026, and the band's
+  caption says "Picture made with AI"; the original is `docs/assets/green-man-original.jpg`.
+  The two light layers are cut from it with ffmpeg: a pixel is kept by how much more green and
+  blue it has than red (the glow), or more red than blue in the bottom-right corner (the lamp).
+  To change the picture, replace the original and cut all six again, or the light will not sit
+  on the carving. The Green Man is folklore, not the claw's mark and not a feature; the caption
+  says what he is and where the name comes from (Lady Raglan's article of 1939, which began
+  with the carvings at Llangwm church in Monmouthshire).
 - Scripts live in their own files (`home.js`, `wall.js`). `_headers` sets a CSP with no
   `script-src`, so `default-src 'self'` applies and an inline `<script>` is
   silently refused by the browser — it will look fine locally and be dead live.

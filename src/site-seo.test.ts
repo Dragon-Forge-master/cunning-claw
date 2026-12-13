@@ -99,6 +99,22 @@ test("seo: every image says what it shows, and every film has captions and a pos
   }
 });
 
+test("the watcher: every picture the Green Man band names is in site/, it holds still for a visitor who asked for less motion, and it says how the picture was made", () => {
+  const css = site("site.css");
+  const band = css.slice(css.indexOf("/* The watcher:"));
+  assert.ok(band.length > 500, "the band's styles are in site.css");
+  const pictures = [...band.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
+  // Three layers at two sizes: a missing one is an empty band, not an error anyone sees.
+  assert.ok(pictures.length >= 6, `the band names ${pictures.length} pictures`);
+  for (const p of pictures) assert.ok(inSite(p), `site.css names ${p}, which is not in site/`);
+  assert.match(band, /@media\(prefers-reduced-motion:reduce\)\{\.watcher \.layer\{animation:none\}/, "the layers stop for reduced motion");
+  const html = site("index.html");
+  const section = html.slice(html.indexOf('<section class="watcher"'), html.indexOf("<!-- 2. Films."));
+  assert.match(section, /role="img" aria-label="[^"]{60,}"/, "the picture is described for a reader who cannot see it");
+  assert.match(section, /Picture made with AI\./, "the caption says how the picture was made");
+  assert.match(section, /href="\/security"/);
+});
+
 test("seo: no page carries an inline script, an inline handler or a style attribute, so the site's content policy refuses nothing", () => {
   for (const rel of [...READING, "index.html", "404.html"]) {
     const html = site(rel);
