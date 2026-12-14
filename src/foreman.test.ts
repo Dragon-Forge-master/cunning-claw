@@ -433,7 +433,11 @@ test("past maxParallel a job is queued, and starts when a slot frees", async () 
   await h.boss.start({ project: "app", brief: BRIEF, title: "three" }, h.ctx());
   assert.match(second, /queued/);
   assert.equal(h.spawns.length, 1);
-  assert.equal(h.registry.list()[0].state, "queued");
+  // One runs and two wait. Not list()[0]: the registry lists newest first and
+  // breaks a tie on the job's random id, and three jobs started in one
+  // millisecond tie, so which is first is chance. It failed on that, rarely
+  // and only in the full run, with the running job listed first.
+  assert.deepEqual(h.registry.list().map((j) => j.state).sort(), ["queued", "queued", "running"]);
   h.spawns[0].child.say(RESULT);
   await h.spawns[0].child.close(0);
   await until(() => h.spawns.length >= 2, "the queued job to take the freed slot");
