@@ -30,44 +30,50 @@ export interface KeySpec {
   applies: "live" | "restart";
   /** Not even the last four characters on the glass: a short phrase would be half given away. */
   hideTail?: boolean;
+  /**
+   * The page where this key is made, for a link beside the box: an operator
+   * should not have to know which of a provider's pages hands out keys. https
+   * only, and a constant in this file, never anything read at run time.
+   */
+  where?: string;
   /** Refuse a value that would not work, with the reason. */
   refuse?: (value: string) => string | null;
 }
 
 export const KEY_ROSTER: KeySpec[] = [
-  { name: "OPENROUTER_API_KEY", label: "OpenRouter key", applies: "live",
+  { name: "OPENROUTER_API_KEY", label: "OpenRouter key", applies: "live", where: "https://openrouter.ai/keys",
     hint: "One key, many models (Gemini and friends). Get one at openrouter.ai — starts sk-or-." },
   { name: "DRAGONFORGE_TOKEN", label: "Dragon Forge token", applies: "live",
     hint: "The Just Works subscription token — one token, no other setup." },
-  { name: "GEMINI_API_KEY", label: "Google Gemini key", applies: "live",
+  { name: "GEMINI_API_KEY", label: "Google Gemini key", applies: "live", where: "https://aistudio.google.com/apikey",
     hint: "Straight from Google AI Studio (aistudio.google.com), no broker. Starts AIza. Thinks and paints — this one key also unlocks image generation." },
-  { name: "OPENAI_API_KEY", label: "OpenAI key", applies: "live",
+  { name: "OPENAI_API_KEY", label: "OpenAI key", applies: "live", where: "https://platform.openai.com/api-keys",
     hint: "Straight from platform.openai.com. Starts sk-." },
-  { name: "ANTHROPIC_API_KEY", label: "Anthropic key", applies: "live",
+  { name: "ANTHROPIC_API_KEY", label: "Anthropic key", applies: "live", where: "https://console.anthropic.com/settings/keys",
     hint: "Straight from console.anthropic.com. Starts sk-ant-." },
-  { name: "TELEGRAM_BOT_TOKEN", label: "Telegram bot token", applies: "restart",
+  { name: "TELEGRAM_BOT_TOKEN", label: "Telegram bot token", applies: "restart", where: "https://t.me/BotFather",
     hint: "From @BotFather. Pair with the chat id below." },
   { name: "TELEGRAM_CHAT_ID", label: "Telegram chat id", applies: "restart",
     hint: "Message your bot /whoami and it tells you this number." },
-  { name: "DISCORD_BOT_TOKEN", label: "Discord bot token", applies: "restart",
+  { name: "DISCORD_BOT_TOKEN", label: "Discord bot token", applies: "restart", where: "https://discord.com/developers/applications",
     hint: "From the Discord Developer Portal (Bot → Reset Token)." },
   { name: "DISCORD_ALLOWED_USER_ID", label: "Discord user id", applies: "restart",
     hint: "Your own Discord id — the only user the bot will obey." },
-  { name: "REPLICATE_API_TOKEN", label: "Replicate token", applies: "live",
+  { name: "REPLICATE_API_TOKEN", label: "Replicate token", applies: "live", where: "https://replicate.com/account/api-tokens",
     hint: "For image, video and music generation. Starts r8_." },
-  { name: "X_API_KEY", label: "X API key", applies: "live",
+  { name: "X_API_KEY", label: "X API key", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
     hint: "From developer.x.com, your app, Keys and tokens: the API Key (also called the consumer key). All four X keys are needed, and \"x\": { \"enabled\": true } in claw.config.json." },
-  { name: "X_API_SECRET", label: "X API key secret", applies: "live",
+  { name: "X_API_SECRET", label: "X API key secret", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
     hint: "The API Key Secret, shown once beside the API key." },
-  { name: "X_ACCESS_TOKEN", label: "X access token", applies: "live",
-    hint: "The Access Token for your own account. Set the app to Read and write first, then generate it." },
-  { name: "X_ACCESS_SECRET", label: "X access token secret", applies: "live",
+  { name: "X_ACCESS_TOKEN", label: "X access token", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
+    hint: "On the app's Keys and tokens page: Access Token and Secret, Generate. First set the app to Read and write (User authentication settings), or the token is read-only. The Bearer Token, Client ID and Client Secret are not needed." },
+  { name: "X_ACCESS_SECRET", label: "X access token secret", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
     hint: "The Access Token Secret, shown once beside the access token." },
-  { name: "GITHUB_TOKEN", label: "GitHub token", applies: "live",
+  { name: "GITHUB_TOKEN", label: "GitHub token", applies: "live", where: "https://github.com/settings/personal-access-tokens",
     hint: "A fine-grained PAT if you want the GitHub connector." },
   { name: "FORGENET_TOKEN", label: "Forgenet token", applies: "live",
     hint: "Unlocks the Forgenet design suite connector. Starts fgn_." },
-  { name: "RESEND_API_KEY", label: "Resend API key", applies: "live",
+  { name: "RESEND_API_KEY", label: "Resend API key", applies: "live", where: "https://resend.com/api-keys",
     hint: "Optional — the Resend connector signs in through the browser. A key from resend.com/api-keys (starts re_) is for a claw with no browser to hand." },
   { name: "CLAW_SAY_PASSPHRASE", label: "Voice approval passphrase", applies: "live", hideTail: true,
     refuse: (v) => usablePassphrase(v) ? null

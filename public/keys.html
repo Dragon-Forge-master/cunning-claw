@@ -26,6 +26,7 @@
   .key .status.set{color:var(--cyan)}
   .key .status.unset{color:var(--cyan-dim)}
   .key .hint{color:var(--cyan-dim);font-size:11px;line-height:1.6;margin:7px 0 10px;max-width:60ch}
+  .key .hint a{color:var(--cyan);white-space:nowrap}
   .key .entry{display:flex;gap:8px;flex-wrap:wrap}
   .key input{flex:1;min-width:220px;background:rgba(0,0,0,.35);border:1px solid var(--cyan-dim);
     color:var(--text);padding:8px 11px;font:inherit;font-size:12px;letter-spacing:1px}
@@ -81,6 +82,14 @@ async function load() {
         ${k.set ? '<button class="remove">REMOVE</button>' : ""}
       </div>
       <div class="msg"></div>`;
+    // Where the key is made (src/keys.ts). Built as an element, and only for
+    // an https address, so nothing from the roster is ever read as markup.
+    if (typeof k.where === "string" && k.where.startsWith("https://")) {
+      const a = document.createElement("a");
+      a.href = k.where; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.textContent = "Where to get it ↗";
+      box.querySelector(".hint").append(" ", a);
+    }
     const input = box.querySelector("input");
     const msg = box.querySelector(".msg");
     const kept = lastMsg.get(k.name);

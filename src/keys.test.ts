@@ -78,3 +78,20 @@ test("the voice passphrase is set from the Keys page, never shown back, and refu
     if (saved === undefined) delete process.env.CLAW_SAY_PASSPHRASE; else process.env.CLAW_SAY_PASSPHRASE = saved;
   }
 });
+
+test("keys: each 'where to get it' link is an https page on the provider's own site, and every X key has one", () => {
+  const hosts = ["openrouter.ai", "aistudio.google.com", "platform.openai.com", "console.anthropic.com", "t.me", "discord.com", "replicate.com", "github.com", "resend.com", "developer.x.com"];
+  const linked = KEY_ROSTER.filter((k) => k.where);
+  assert.ok(linked.length >= 13, `${linked.length} keys say where they are made`);
+  for (const k of linked) {
+    const u = new URL(k.where!);
+    assert.equal(u.protocol, "https:", `${k.name}: ${k.where}`);
+    assert.ok(hosts.includes(u.host), `${k.name} links to ${u.host}, which is not one of the providers`);
+    assert.equal(u.username + u.password + u.search + u.hash, "", `${k.name}: a plain address, nothing carried in it`);
+  }
+  for (const n of ["X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"]) {
+    assert.equal(KEY_ROSTER.find((k) => k.name === n)?.where, "https://developer.x.com/en/portal/dashboard");
+  }
+  // The page gets it: listKeys is what /api/keys serves.
+  assert.equal(listKeys().find((k) => k.name === "OPENROUTER_API_KEY")?.where, "https://openrouter.ai/keys");
+});
