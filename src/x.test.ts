@@ -31,7 +31,8 @@ const asks = (answer: boolean) => { const seen: { summary: string; detail: strin
 test("x: the signature is the one in X's own worked example, to the byte", () => {
   // developer.x.com, "Creating a signature": these keys, this nonce and time, this result.
   const h = oauthHeader("POST", "https://api.twitter.com/1.1/statuses/update.json",
-    { apiKey: "xvz1evFS4wEEPTGEFPHBog", apiSecret: "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw", accessToken: "370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb", accessSecret: "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE" },
+    // The four example values printed in X's public documentation; they open nothing.
+    { apiKey: "xvz1evFS4wEEPTGEFPHBog", apiSecret: "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw", accessToken: "370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb", accessSecret: "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE" }, // gitleaks:allow
     { status: "Hello Ladies + Gentlemen, a signed OAuth request!", include_entities: "true" },
     { nonce: "kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg", timestamp: 1318622958 });
   assert.equal(decodeURIComponent(h.match(/oauth_signature="([^"]+)"/)![1]), "hCtSmYh+iHYCEqBWrE7C7hYmtUk=");
