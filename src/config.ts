@@ -328,6 +328,13 @@ export interface ClawConfig {
    */
   receipts?: { visionBrain?: string; maxBytes?: number };
   /**
+   * X (x.com) through its own API (src/x.ts). Off unless enabled here AND the
+   * four X_* keys are in .env. A post always asks; mentions are read fenced.
+   */
+  x?: {
+    enabled?: boolean;
+  };
+  /**
    * ntfy pushes — outbound only, no account. The topic and any access token
    * are secrets and live in .env under the names given here; on public
    * ntfy.sh the topic's name is the only lock on it.

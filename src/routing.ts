@@ -30,6 +30,10 @@ export const UNTRUSTED_TOOLS = new Set([
   "read_screen",
   // Documents are what strangers send: the invoice, the CV, the attachment.
   "read_document",
+  // Mentions on X are written at the account by anyone, to be read. The whole
+  // tool taints, as site_wall does: a post drafted after reading them is drafted
+  // in their company.
+  "x_account",
   // The site's "ask the forge" wall is a public form: anyone on the internet
   // writes the cards it lists, and a card can be written to the claw.
   "site_wall",

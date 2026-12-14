@@ -336,6 +336,35 @@ redacted, has paths, the hostname, LAN and email addresses taken out, and is cut
 short. For a private line, run your own ntfy server (`ntfy.server` in
 `claw.config.json`) or use a protected topic with an access token in `NTFY_TOKEN`.
 
+### X (x.com)
+
+Optional, and off as shipped. With your own X developer keys he can do two things through X's
+API: **post one status** you have read, and **read the mentions** of your account.
+
+1. At [developer.x.com](https://developer.x.com), open your app (or make one) and set its
+   permissions to **Read and write**.
+2. On the app's *Keys and tokens* page, generate the **API Key and Secret** and then the
+   **Access Token and Secret**. Make the access token *after* setting Read and write, or it
+   stays read-only.
+3. Put the four on the Keys page of the HUD (`X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`,
+   `X_ACCESS_SECRET`), or in `.env`.
+4. In `claw.config.json` set `"x": { "enabled": true }`, and restart him.
+
+What holds, each with a test in `src/x.test.ts`:
+
+- **Every post is a card**, showing the whole text and the account it goes out under. No
+  "allow for this task" and no approved plan covers a post; the next one asks again.
+- A post that is too long, or holds anything that looks like a key, is refused before any card.
+- **Mentions are strangers' words.** They arrive fenced, and a turn that reads them is treated
+  like one that read a web page.
+- Requests go from your machine to `api.x.com`, signed there with OAuth 1.0a. Nothing of ours
+  sits in between, and the keys never reach a sandboxed command.
+- While X is off the model is not shown the tool at all.
+
+Not yet tried against the real X: the signing matches X's own published example and every path
+is tested against a stand-in, but no post has been made with real keys. What your X plan allows
+(posting, reading mentions, how many a day) is X's to say; he reports a refusal in plain words.
+
 ### Pocket Claw (your phone)
 
 The claw's own phone app, added to your home screen from Chrome: talk to him,
