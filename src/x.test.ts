@@ -1,6 +1,7 @@
 import test from "node:test";
+import fs from "node:fs";
 import assert from "node:assert/strict";
-import { forgetXAccount, oauthHeader, xMentions, xPost, xStatus, X_KEY_NAMES } from "./x.js";
+import { forgetXAccount, oauthHeader, xAllowed, xMentions, xPost, xStatus, X_KEY_NAMES } from "./x.js";
 import { isUntrustedToolCall } from "./routing.js";
 import { stepIsCommitting } from "./workorder.js";
 import { sandboxEnv } from "./sandbox.js";
@@ -39,18 +40,28 @@ test("x: the signature is the one in X's own worked example, to the byte", () =>
   assert.doesNotMatch(h, /kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw|LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE/, "neither secret is in the header");
 });
 
-test("x: off by default — with the switch off, or a key missing, nothing is asked and nothing is fetched", async () => {
+test("x: the keys are the switch — none, some, or forced off in config: no card, no request, and it says which", async () => {
   forgetXAccount();
   const x = fakeX({ "/users/me": me });
   const ask = asks(true);
-  const off = await xPost({ text: "hello" }, ask, { enabled: false, env: ENV, fetch: x.fetch });
-  assert.match(off, /X is off/);
-  assert.match(await xMentions({}, { enabled: false, env: ENV, fetch: x.fetch }), /X is off/);
+  // As installed: no keys at all.
+  const none = await xPost({ text: "hello" }, ask, { enabled: true, env: {}, fetch: x.fetch });
+  assert.match(none, /X is not set up\. .*four keys.*Keys page/);
+  assert.match(await xMentions({}, { enabled: true, env: {}, fetch: x.fetch }), /X is not set up/);
+  // Half way through setting up: it names what is missing.
   const partial = await xPost({ text: "hello" }, ask, { enabled: true, env: { ...ENV, X_ACCESS_SECRET: "" }, fetch: x.fetch });
-  assert.match(partial, /X_ACCESS_SECRET is not set/);
+  assert.match(partial, /not finished setting up: X_ACCESS_SECRET is not set/);
+  // All four keys, but the operator's config says no: config can force it off, never on.
+  assert.match(await xPost({ text: "hello" }, ask, { enabled: false, env: ENV, fetch: x.fetch }), /switched off: claw\.config\.json/);
+  assert.match(await xMentions({}, { enabled: false, env: ENV, fetch: x.fetch }), /switched off/);
+  assert.equal(xAllowed(undefined), true, "no x block in the config leaves it to the keys");
+  assert.equal(xAllowed({}), true);
+  assert.equal(xAllowed({ enabled: false }), false);
+  assert.equal(xAllowed({ enabled: true }), true, "and true adds nothing: the keys are still needed");
+  assert.match(String(xStatus({ enabled: xAllowed({ enabled: true }), env: {} })), /not set up/);
   assert.equal(x.calls.length, 0, "no request left the machine");
   assert.equal(ask.seen.length, 0, "and no card was raised for a thing that cannot happen");
-  assert.equal(xStatus({ enabled: true, env: ENV }), null);
+  assert.equal(xStatus({ enabled: true, env: ENV }), null, "four keys and no veto: ready");
 });
 
 test("x: a post is a card every time, with the whole text and the account, and a no sends nothing", async () => {
@@ -147,20 +158,23 @@ test("x: mentions come back fenced as strangers' words, and one cannot close the
 test("x: the rest of the claw knows what these tools are", () => {
   assert.equal(isUntrustedToolCall("x_account", { action: "mentions" }), true, "reading mentions taints the turn");
   assert.equal(stepIsCommitting({ tool: "x_account", match: "anything", summary: "post" } as any), true, "a plan cannot list a post as harmless");
-  // Off as shipped, so the model is not shown the tool at all; switched on, it is told the rule.
-  assert.equal(toolDefinitions.some((d) => d.name === "x_account"), false, "not on the roster while X is off");
+  // No keys, so the model is not shown the tool at all; with keys, it is told the rule.
+  assert.equal(toolDefinitions.some((d) => d.name === "x_account"), false, "not on the roster until the keys are set");
   assert.match(String(X_ACCOUNT_TOOL.description), /ALWAYS asks first/);
   const boxed = sandboxEnv({ ...ENV, PATH: "/usr/bin", HOME: "/home/someone" });
   for (const n of X_KEY_NAMES) assert.equal(n in boxed, false, `${n} does not reach a sandboxed command`);
   for (const n of X_KEY_NAMES) assert.ok(KEY_ROSTER.some((k) => k.name === n), `${n} can be set on the Keys page`);
 });
 
-test("x: through the claw's own tool door, as shipped, it is off and says how to turn it on", async () => {
-  // claw.config.json ships "x": { "enabled": false }. No card, no request: the switch comes first.
+test("x: through the claw's own tool door, as installed, it is not set up, says how, and the shipped config needs no edit", async () => {
+  // No X keys in this process and no "x" block in claw.config.json: the keys are the only switch.
   let cards = 0;
   const ctx: any = { requestApproval: async () => { cards++; return true; }, emit: () => {} };
-  assert.match(String(await executeTool("x_account", { action: "post", text: "hello" }, ctx)), /X is off\. To turn it on/);
-  assert.match(String(await executeTool("x_account", { action: "mentions" }, ctx)), /X is off/);
+  assert.match(String(await executeTool("x_account", { action: "post", text: "hello" }, ctx)), /X is not set up\. .*Keys page/);
+  assert.match(String(await executeTool("x_account", { action: "mentions" }, ctx)), /X is not set up/);
   assert.match(String(await executeTool("x_account", { action: "delete" }, ctx)), /must be 'post' or 'mentions'/);
   assert.equal(cards, 0);
+  // Turning X on must never mean editing a file that an update pulls from git.
+  const shipped = JSON.parse(fs.readFileSync(new URL("../claw.config.json", import.meta.url), "utf-8"));
+  assert.equal("x" in shipped, false, "claw.config.json ships no x block to edit");
 });

@@ -328,8 +328,9 @@ export interface ClawConfig {
    */
   receipts?: { visionBrain?: string; maxBytes?: number };
   /**
-   * X (x.com) through its own API (src/x.ts). Off unless enabled here AND the
-   * four X_* keys are in .env. A post always asks; mentions are read fenced.
+   * X (x.com) through its own API (src/x.ts). On once the four X_* keys are in
+   * .env; set enabled to false here to force it off whatever keys are present.
+   * A post always asks; mentions are read fenced.
    */
   x?: {
     enabled?: boolean;

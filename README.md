@@ -338,7 +338,7 @@ short. For a private line, run your own ntfy server (`ntfy.server` in
 
 ### X (x.com)
 
-Optional, and off as shipped. With your own X developer keys he can do two things through X's
+Optional, and off until you give him keys. With your own X developer keys he can do two things through X's
 API: **post one status** you have read, and **read the mentions** of your account.
 
 1. At [developer.x.com](https://developer.x.com), open your app (or make one) and set its
@@ -347,8 +347,11 @@ API: **post one status** you have read, and **read the mentions** of your accoun
    **Access Token and Secret**. Make the access token *after* setting Read and write, or it
    stays read-only.
 3. Put the four on the Keys page of the HUD (`X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`,
-   `X_ACCESS_SECRET`), or in `.env`.
-4. In `claw.config.json` set `"x": { "enabled": true }`, and restart him.
+   `X_ACCESS_SECRET`), or in `.env`, and restart him. Each box has a link to the page the key
+   comes from.
+
+The keys are the switch, as they are for Telegram and Discord; there is no file to edit. To
+force X off whatever keys are present, set `"x": { "enabled": false }` in `claw.config.json`.
 
 What holds, each with a test in `src/x.test.ts`:
 
@@ -359,7 +362,7 @@ What holds, each with a test in `src/x.test.ts`:
   like one that read a web page.
 - Requests go from your machine to `api.x.com`, signed there with OAuth 1.0a. Nothing of ours
   sits in between, and the keys never reach a sandboxed command.
-- While X is off the model is not shown the tool at all.
+- Until the four keys are set the model is not shown the tool at all.
 
 Not yet tried against the real X: the signing matches X's own published example and every path
 is tested against a stand-in, but no post has been made with real keys. What your X plan allows

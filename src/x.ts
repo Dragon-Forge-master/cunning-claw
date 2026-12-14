@@ -6,9 +6,9 @@ import { redact } from "./redact.js";
  * X (x.com), through its own API, with the operator's own developer keys.
  *
  * Two things and no more: post one status the operator has read, and read the
- * mentions of the operator's account. Off until two switches are thrown —
- * `x.enabled` in claw.config.json and four keys in .env — because a public
- * account is the one place a wrong word cannot be taken back quietly.
+ * mentions of the operator's account. Off until the operator has put four keys
+ * of their own on the Keys page (xAllowed says why the keys are the switch);
+ * `"x": { "enabled": false }` in claw.config.json forces it off regardless.
  *
  *   - A post ALWAYS asks, with `ctx.requestApproval` and never `gate()`: no
  *     task grant and no approved plan covers it (workorder.ts names x_account
@@ -84,6 +84,7 @@ export function oauthHeader(
 }
 
 export interface XDeps {
+  /** False only when config forces X off (xAllowed). The keys are the switch. */
   enabled: boolean;
   env: NodeJS.ProcessEnv;
   fetch: typeof fetch;
@@ -100,15 +101,28 @@ const API = "https://api.x.com/2";
 /** X's own limit for a post from an ordinary account, counted here in code points. */
 export const X_POST_MAX = 280;
 
-const OFF =
-  "X is off. To turn it on: set \"x\": { \"enabled\": true } in claw.config.json, put the four keys from " +
-  "developer.x.com on the Keys page (X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET), and relight the claw.";
+const OFF = "X is switched off: claw.config.json has \"x\": { \"enabled\": false }. Only the operator can change that.";
+
+/**
+ * The switch is the keys, as it is for Telegram and Discord: four values
+ * pasted into the Keys page are a deliberate act, and a switch in
+ * claw.config.json as well meant editing a file that every update pulls from
+ * git, so the next `git pull` that touched it would have refused to run.
+ * Config can still force X off (`"x": { "enabled": false }`), never on.
+ */
+export function xAllowed(cfg: { enabled?: boolean } | undefined): boolean {
+  return cfg?.enabled !== false;
+}
 
 /** Why X cannot be used right now, or null when it can. */
 export function xStatus(deps: Pick<XDeps, "enabled" | "env">): string | null {
   if (!deps.enabled) return OFF;
   const k = xKeys(deps.env);
-  if ("missing" in k) return `X is switched on but ${k.missing.join(", ")} ${k.missing.length === 1 ? "is" : "are"} not set. Add ${k.missing.length === 1 ? "it" : "them"} on the Keys page.`;
+  if ("missing" in k) {
+    return k.missing.length === X_KEY_NAMES.length
+      ? "X is not set up. To turn it on, the operator pastes four keys from developer.x.com into the Keys page (the X boxes) and restarts the claw. Until then nothing can be posted or read."
+      : `X is not finished setting up: ${k.missing.join(", ")} ${k.missing.length === 1 ? "is" : "are"} not set on the Keys page. All four are needed, then a restart.`;
+  }
   return null;
 }
 

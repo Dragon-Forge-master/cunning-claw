@@ -172,9 +172,6 @@
     "priority": 3,
     "approvalDelaySeconds": 15
   },
-  "x": {
-    "enabled": false
-  },
   "siteWall": {
     "enabled": true,
     "url": "https://cunningclaw.com",
