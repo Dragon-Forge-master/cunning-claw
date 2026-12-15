@@ -89,6 +89,25 @@ test("x: a post is a card every time, with the whole text and the account, and a
   assert.equal(yes.seen.length, 2);
 });
 
+test("x: a post with a link says on its card that X charges more for it, and a plain post does not", async () => {
+  forgetXAccount();
+  const x = fakeX({ "/users/me": me, "/tweets": () => json({ data: { id: "7" } }, 201) });
+  const ask = asks(false);
+  const deps = { enabled: true, env: ENV, fetch: x.fetch };
+  for (const text of [
+    "Cunning Claw 0.6.1 is out: https://cunningclaw.com",
+    "Read it at www.cunningclaw.com today",
+    "Free to download from cunningclaw.com.",
+  ]) {
+    await xPost({ text }, ask, deps);
+    const card = ask.seen.at(-1)!.detail;
+    assert.match(card, /has a link, so X charges \$0\.20 for it, not \$0\.015 \(X's prices, December 2026\)/, `a link in: ${text}`);
+  }
+  await xPost({ text: "Cunning Claw 0.6.1 is out. Nine fixes, and every one tested." }, ask, deps);
+  assert.doesNotMatch(ask.seen.at(-1)!.detail, /\$0\.20|charges/, "no link, no warning");
+  assert.equal(x.calls.filter((c) => c.method === "POST").length, 0, "every card was declined: nothing sent");
+});
+
 test("x: a post that is too long, empty, or holds a key is refused before any card", async () => {
   forgetXAccount();
   const x = fakeX({ "/users/me": me, "/tweets": () => json({ data: { id: "1" } }, 201) });

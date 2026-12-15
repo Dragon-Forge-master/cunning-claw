@@ -56,4 +56,11 @@
     <priority>0.4</priority>
     <xhtml:link rel="alternate" hreflang="en-GB" href="https://cunningclaw.com/map"/>
   </url>
+  <url>
+    <loc>https://cunningclaw.com/privacy</loc>
+    <lastmod>2026-12-15</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+    <xhtml:link rel="alternate" hreflang="en-GB" href="https://cunningclaw.com/privacy"/>
+  </url>
 </urlset>

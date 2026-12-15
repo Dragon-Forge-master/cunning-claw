@@ -101,6 +101,24 @@ const API = "https://api.x.com/2";
 /** X's own limit for a post from an ordinary account, counted here in code points. */
 export const X_POST_MAX = 280;
 
+/**
+ * What X charges for one post, in US dollars, from its pay-per-use price list
+ * (docs.x.com/x-api/getting-started/pricing, read 15 December 2026). A post
+ * with a link costs over thirteen times a plain one, and nothing on X's side
+ * says so at the moment of posting, so the card does. Dated on the card,
+ * because X changes its prices and this file will lag behind.
+ */
+export const X_PRICE = { post: "0.015", postWithLink: "0.20", asOf: "December 2026" } as const;
+
+/**
+ * Whether X is likely to treat this text as holding a link: a scheme, a
+ * "www.", or a bare domain, which X turns into a link of its own accord. It
+ * errs towards yes (Node.js looks like a domain), because the card only warns.
+ */
+export function looksLikeLink(text: string): boolean {
+  return /\bhttps?:\/\/|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?(?=$|[\s),.!?:;'"])/i.test(text);
+}
+
 const OFF = "X is switched off: claw.config.json has \"x\": { \"enabled\": false }. Only the operator can change that.";
 
 /**
@@ -205,9 +223,12 @@ export async function xPost(input: { text?: unknown }, ask: XAsk, deps: XDeps): 
   }
   const who = await account(deps, keys);
   if (!who.ok) return who.message;
+  const cost = looksLikeLink(text)
+    ? `\n\nThis post has a link, so X charges $${X_PRICE.postWithLink} for it, not $${X_PRICE.post} (X's prices, ${X_PRICE.asOf}). Without the link it costs less.`
+    : "";
   const ok = await ask.requestApproval(
     "Post this to X",
-    `As @${who.username}, in public, for anyone to read:\n\n${text}\n\n(${length} of ${X_POST_MAX} characters. A post can be deleted afterwards, but not unseen.)`,
+    `As @${who.username}, in public, for anyone to read:\n\n${text}\n\n(${length} of ${X_POST_MAX} characters. A post can be deleted afterwards, but not unseen.)${cost}`,
   );
   if (!ok) return "The user declined. Nothing was posted.";
   const r = await call(deps, keys, "POST", "/tweets", {}, { text });
