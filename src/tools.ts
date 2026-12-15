@@ -33,7 +33,8 @@ import { CONFIG_FILE } from "./config.js";
 import * as workorder from "./workorder.js";
 import * as remote from "./remote.js";
 import { phoneNotifyTool } from "./ntfy.js";
-import { xAllowed, xKeys, xMentions, xPost } from "./x.js";
+import { xAllowed, xKeys, xMentions, xPost, type XDeps } from "./x.js";
+import { readXToken, xBearer, xClient, xSignedInAs } from "./x-oauth.js";
 import * as sandbox from "./sandbox.js";
 import { docSettings, readDocument } from "./documents.js";
 import { visionDestination } from "./home-vision.js";
@@ -1559,7 +1560,9 @@ export const toolDefinitions: Anthropic.Tool[] = [
  * tool on every turn (the roster is on a budget, tool-diet.ts), and a model
  * cannot be talked into a tool it was never shown. The keys are read once,
  * here at import (config.ts has loaded .env by now), which is why setting X
- * up needs the claw restarted.
+ * up needs the claw restarted. Any one of three counts as X being set up: the
+ * four old keys, an X Client ID (Connect X on the Keys page does the rest
+ * without a second restart), or a sign-in already on record.
  */
 export const X_ACCOUNT_TOOL: Anthropic.Tool = {
   name: "x_account",
@@ -1578,7 +1581,23 @@ export const X_ACCOUNT_TOOL: Anthropic.Tool = {
     additionalProperties: false,
   },
 };
-if (xAllowed(config.x) && "keys" in xKeys(process.env)) toolDefinitions.push(X_ACCOUNT_TOOL);
+export function xSetUp(env: NodeJS.ProcessEnv, dataDir: string): boolean {
+  return "keys" in xKeys(env) || Boolean(xClient(env)) || Boolean(readXToken(dataDir));
+}
+if (xAllowed(config.x) && xSetUp(process.env, DATA_DIR)) toolDefinitions.push(X_ACCOUNT_TOOL);
+
+/** What x.ts needs from this process: the switch, the keys, the network and the sign-in. */
+export function xDeps(): XDeps {
+  const oauth = { fetch, dir: DATA_DIR };
+  return {
+    enabled: xAllowed(config.x),
+    env: process.env,
+    fetch,
+    bearer: () => xBearer(xClient(process.env), oauth),
+    signedInAs: () => xSignedInAs(xClient(process.env), DATA_DIR),
+    hasClientId: Boolean(xClient(process.env)),
+  };
+}
 
 /**
  * Named email accounts. A claw with one mailbox carries no `account` in its
@@ -3554,7 +3573,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "x_account": {
         // 'post' is public: src/x.ts asks with ctx.requestApproval every time —
         // never gate(), so no task grant and no approved plan can carry it.
-        const x = { enabled: xAllowed(config.x), env: process.env, fetch };
+        const x = xDeps();
         if (input?.action === "post") return await xPost(input, ctx, x);
         if (input?.action === "mentions") return await xMentions(input, x);
         return "x_account: action must be 'post' or 'mentions'.";

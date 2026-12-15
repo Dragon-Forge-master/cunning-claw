@@ -338,35 +338,47 @@ short. For a private line, run your own ntfy server (`ntfy.server` in
 
 ### X (x.com)
 
-Optional, and off until you give him keys. With your own X developer keys he can do two things through X's
-API: **post one status** you have read, and **read the mentions** of your account.
+Optional, and off until you connect it. With your own X developer app he can do two things
+through X's API: **post one status** you have read, and **read the mentions** of your account.
 
-1. At [developer.x.com](https://developer.x.com), open your app (or make one) and set its
-   permissions to **Read and write**.
-2. On the app's *Keys and tokens* page, generate the **API Key and Secret** and then the
-   **Access Token and Secret**. Make the access token *after* setting Read and write, or it
-   stays read-only.
-3. Put the four on the Keys page of the HUD (`X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`,
-   `X_ACCESS_SECRET`), or in `.env`, and restart him. Each box has a link to the page the key
-   comes from.
+1. At [developer.x.com](https://developer.x.com), open your app (or make one). Under *User
+   authentication settings*, turn on **OAuth 2.0**, choose **Native App**, give it **Read and
+   write**, and add the callback address the Keys page shows under *Connect X*
+   (`http://127.0.0.1:3900/x/callback` on the usual port).
+2. Copy the app's **Client ID** from *Keys and tokens* into the Keys page (`X_CLIENT_ID`) and
+   restart him. Only an app set up as a Web App, Automated App or bot also has a Client
+   Secret (`X_CLIENT_SECRET`).
+3. Press **Connect X** on the Keys page and approve on X. He is connected; **Disconnect** on the
+   same page forgets the sign-in and asks X to cancel it.
 
-The keys are the switch, as they are for Telegram and Discord; there is no file to edit. To
-force X off whatever keys are present, set `"x": { "enabled": false }` in `claw.config.json`.
+The sign-in lasts until you disconnect: X's access token runs for two hours and he renews it
+himself. An app made before X switched them off can still use the four older keys
+(`X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`) until X retires them on
+31 March 2027; when both are present, the sign-in is used.
 
-What holds, each with a test in `src/x.test.ts`:
+The Client ID, a sign-in or the four keys are the switch, as keys are for Telegram and
+Discord; there is no file to edit. To force X off, set `"x": { "enabled": false }` in
+`claw.config.json`.
 
-- **Every post is a card**, showing the whole text and the account it goes out under. No
-  "allow for this task" and no approved plan covers a post; the next one asks again.
+What holds, each with a test in `src/x.test.ts` or `src/x-oauth.test.ts`:
+
+- **Every post is a card**, showing the whole text and the account it goes out under, and what
+  X charges when the post holds a link. No "allow for this task" and no approved plan covers a
+  post; the next one asks again.
 - A post that is too long, or holds anything that looks like a key, is refused before any card.
 - **Mentions are strangers' words.** They arrive fenced, and a turn that reads them is treated
   like one that read a web page.
-- Requests go from your machine to `api.x.com`, signed there with OAuth 1.0a. Nothing of ours
-  sits in between, and the keys never reach a sandboxed command.
-- Until the four keys are set the model is not shown the tool at all.
+- **Only you can connect him.** The sign-in starts from the Keys page, never from a tool, and
+  X's answer is accepted only with the one-time state this claw made for it, once, within ten
+  minutes.
+- Requests go from your machine to `api.x.com`. Nothing of ours sits in between. The sign-in
+  is kept in `data/x-oauth.json`, readable by you alone, and like the keys it never reaches a
+  sandboxed command or `read_file`.
+- Until X is set up the model is not shown the tool at all.
 
-Not yet tried against the real X: the signing matches X's own published example and every path
-is tested against a stand-in, but no post has been made with real keys. What your X plan allows
-(posting, reading mentions, how many a day) is X's to say; he reports a refusal in plain words.
+Not yet tried against the real X end to end: every path is tested against a stand-in for X,
+and the four-key signing matches X's own published example. What your X plan allows (posting,
+reading mentions, how many a day) is X's to say; he reports a refusal in plain words.
 
 ### Pocket Claw (your phone)
 

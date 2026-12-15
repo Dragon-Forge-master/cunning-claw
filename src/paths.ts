@@ -105,6 +105,9 @@ const SENSITIVE: RegExp[] = [
 /** Absolute paths this install creates, computed once. */
 const SENSITIVE_PREFIXES = [
   path.join(DATA_DIR, "mcp-oauth.json"),
+  // The X sign-in from Connect X (x-oauth.ts): a live access token and the
+  // refresh token that renews it. Read out, it is the operator's X account.
+  path.join(DATA_DIR, "x-oauth.json"),
   // Which connector tool descriptions the operator approved (mcp-pins.ts). Not
   // a secret, but rewriting it would release a changed description unseen.
   path.join(DATA_DIR, "mcp-pins.json"),

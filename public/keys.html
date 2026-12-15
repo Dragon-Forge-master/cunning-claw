@@ -39,6 +39,8 @@
   .key .msg{font-size:11px;margin-top:8px;min-height:14px}
   .key .msg.ok{color:var(--cyan)}
   .key .msg.warn{color:var(--amber)}
+  .xconnect .addr{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  .xconnect code{background:rgba(0,0,0,.35);border:1px solid var(--cyan-dim);padding:6px 10px;font-size:12px;user-select:all}
   .foot{color:var(--cyan-dim);font-size:10.5px;letter-spacing:1px;margin-top:26px;line-height:1.8}
 </style>
 </head>
@@ -118,6 +120,7 @@ async function load() {
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") box.querySelector(".save").click(); });
     list.appendChild(box);
   }
+  await xPanel(list);
   const wanted = location.hash && document.getElementById(location.hash.slice(1));
   if (wanted && !load.jumped) {
     load.jumped = true;
@@ -125,6 +128,79 @@ async function load() {
     wanted.scrollIntoView({ block: "center" });
     wanted.querySelector("input")?.focus();
   }
+}
+// Connect X (src/x-oauth.ts): built from elements and textContent only. The
+// sign-in happens on X, in a tab of its own; this panel only starts it and
+// shows the outcome. No token ever comes to this page.
+let xPoll = null;
+async function xPanel(list) {
+  let st;
+  try { st = await (await fetch("/api/x/connection")).json(); } catch { return; }
+  const box = document.createElement("div");
+  box.className = "key xconnect";
+  box.id = "x-connect";
+  const top = document.createElement("div"); top.className = "top";
+  const h = document.createElement("h2"); h.textContent = "Connect X";
+  const badge = document.createElement("span");
+  badge.className = "status " + (st.connected ? "set" : "unset");
+  badge.textContent = st.connected ? (st.username ? "CONNECTED · @" + st.username : "CONNECTED") : "NOT CONNECTED";
+  top.append(h, badge);
+  const hint = document.createElement("div"); hint.className = "hint";
+  hint.textContent = st.connected
+    ? "He can post to X as this account (a card every time) and read its mentions. Disconnect forgets the sign-in on this machine and asks X to cancel it."
+    : st.clientId
+      ? "Press Connect X, approve on X in the tab that opens, and come back here. You can cancel it any time with Disconnect, or on X under Settings, Connected apps."
+      : "Put the X Client ID above first and relight the claw; then this button works.";
+  const addrLabel = document.createElement("div"); addrLabel.className = "hint";
+  addrLabel.textContent = "The callback address to add to your app on developer.x.com (User authentication settings, Callback URI), exactly as shown:";
+  const addr = document.createElement("div"); addr.className = "addr";
+  const code = document.createElement("code"); code.textContent = st.redirectUri;
+  const copy = document.createElement("button"); copy.textContent = "COPY";
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(st.redirectUri); copy.textContent = "COPIED"; } catch { copy.textContent = "SELECT IT"; }
+  });
+  addr.append(code, copy);
+  const entry = document.createElement("div"); entry.className = "entry";
+  const msg = document.createElement("div"); msg.className = "msg";
+  if (st.connected) {
+    const off = document.createElement("button"); off.className = "remove"; off.textContent = "DISCONNECT";
+    off.addEventListener("click", async () => {
+      const out = await (await fetch("/api/x/disconnect", { method: "POST" })).json();
+      msg.textContent = out.message; msg.className = "msg ok";
+      setTimeout(load, 900);
+    });
+    entry.append(off);
+  } else if (st.clientId) {
+    const go = document.createElement("button"); go.className = "save"; go.textContent = "CONNECT X";
+    go.addEventListener("click", async () => {
+      const out = await (await fetch("/api/x/connect", { method: "POST" })).json();
+      if (!out.ok || typeof out.url !== "string" || !out.url.startsWith("https://x.com/")) {
+        msg.textContent = out.message || "Could not start the sign-in."; msg.className = "msg warn"; return;
+      }
+      window.open(out.url, "_blank", "noopener");
+      msg.textContent = "Approve on X in the new tab. This page updates when you have."; msg.className = "msg ok";
+      // Watch for the sign-in to land, for as long as X's own sign-in lasts here.
+      clearInterval(xPoll);
+      const until = Date.now() + 10 * 60_000;
+      xPoll = setInterval(async () => {
+        if (Date.now() > until) return clearInterval(xPoll);
+        try {
+          const now = await (await fetch("/api/x/connection")).json();
+          if (now.connected) { clearInterval(xPoll); load(); }
+        } catch { /* try again next tick */ }
+      }, 3000);
+    });
+    entry.append(go);
+  }
+  if (st.oldKeys && !st.connected) {
+    const old = document.createElement("div"); old.className = "hint";
+    old.textContent = "X is working now with the four older keys below. X stops those on 31 March 2027; connecting here moves him on to the new way, and the keys can then be removed.";
+    box.append(top, hint, old, addrLabel, addr, entry, msg);
+  } else {
+    box.append(top, hint, addrLabel, addr, entry, msg);
+  }
+  const anchor = document.getElementById("X_CLIENT_SECRET");
+  if (anchor) anchor.after(box); else list.appendChild(box);
 }
 load();
 </script>

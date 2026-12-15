@@ -46,7 +46,7 @@ test("x: the keys are the switch — none, some, or forced off in config: no car
   const ask = asks(true);
   // As installed: no keys at all.
   const none = await xPost({ text: "hello" }, ask, { enabled: true, env: {}, fetch: x.fetch });
-  assert.match(none, /X is not set up\. .*four keys.*Keys page/);
+  assert.match(none, /X is not set up\. .*Client ID on the Keys page.*Connect X/);
   assert.match(await xMentions({}, { enabled: true, env: {}, fetch: x.fetch }), /X is not set up/);
   // Half way through setting up: it names what is missing.
   const partial = await xPost({ text: "hello" }, ask, { enabled: true, env: { ...ENV, X_ACCESS_SECRET: "" }, fetch: x.fetch });
@@ -125,7 +125,7 @@ test("x: a post that is too long, empty, or holds a key is refused before any ca
 
 test("x: refused keys, a read-only app and X's limit are each said plainly, once, with nothing retried", async () => {
   for (const [status, headers, want] of [
-    [401, {}, /refused the keys \(401\)/],
+    [401, {}, /refused the credentials \(401\)\. If X was connected with Connect X, press it again/],
     [403, {}, /Read and write/],
     [429, { "x-rate-limit-reset": "1797260400" }, /limit .* reached \(429\)\. It resets at \d\d:\d\d UTC\. Nothing was sent/],
     [500, {}, /X answered 500/],

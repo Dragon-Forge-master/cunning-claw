@@ -47,6 +47,8 @@ import { openPreview, closePreview, reloadPreview, previewState, serveViewportFi
 import fs from "node:fs";
 import { collapseHome, isSensitivePath } from "./paths.js";
 import { listKeys, setKey, deleteKey, checkKey } from "./keys.js";
+import { disconnectX, finishXConnect, startXConnect, X_CALLBACK_PATH, xClient, xConnection, xRedirectUri } from "./x-oauth.js";
+import { forgetXAccount } from "./x.js";
 import { setupNeeded, markLocalReady, localRuntimeReachable, openInBrowser, hasUsableCloudKey } from "./first-run.js";
 import { saveOwner, applyOwner } from "./owner.js";
 import { pinBrain, catalog as brainCatalog } from "./brain.js";
@@ -186,6 +188,34 @@ app.get(["/docs", "/docs.html"], (req, res) => {
 app.get(["/keys", "/keys.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
   res.sendFile(path.join(ROOT, "public", "keys.html"));
+});
+
+// X sends the browser back here after Connect X (src/x-oauth.ts). Outside the
+// HUD's session on purpose: the browser X returns may not hold one. The state
+// minted by POST /api/x/connect is the whole guard, and it is spent once. The
+// page is a fixed template with the outcome as escaped text.
+app.get(X_CALLBACK_PATH, async (req, res) => {
+  const out = await finishXConnect(
+    { state: req.query.state, code: req.query.code, error: req.query.error },
+    xClient(process.env),
+    { fetch, dir: DATA_DIR },
+  );
+  if (out.ok) {
+    forgetXAccount();
+    broadcast("notice", { message: out.message });
+  }
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  res.status(out.ok ? 200 : 400).type("html").set({
+    "Cache-Control": "no-store",
+    // Nothing loads from this page and nothing can run on it; the spent code in its address goes nowhere.
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+    "Referrer-Policy": "no-referrer",
+  }).send(
+    `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>Cunning Claw · X</title></head><body style="font:16px/1.6 system-ui,sans-serif;background:#05080f;color:#dfe9f3;padding:40px;max-width:40em">` +
+    `<h1 style="font-size:20px">${out.ok ? "X is connected" : "X is not connected"}</h1><p>${esc(out.message)}</p>` +
+    `<p>You can close this tab and go back to the claw's Keys page.</p></body></html>`,
+  );
 });
 
 app.get(["/welcome", "/welcome.html"], (req, res) => {
@@ -558,6 +588,26 @@ app.get("/api/keys", (_req, res) => {
 app.post("/api/keys", (req, res) => {
   const out = setKey(String(req.body?.name ?? ""), String(req.body?.value ?? ""));
   if (!out.ok) return res.status(400).json(out);
+  broadcast("notice", { message: out.message });
+  res.json(out);
+});
+
+// Connect X: whether it can, whether it is, and the callback to register on
+// the app. Never a token. The start is the operator's press on the Keys page.
+app.get("/api/x/connection", (_req, res) => {
+  res.json(xConnection(process.env, config.server.port, DATA_DIR));
+});
+
+app.post("/api/x/connect", (_req, res) => {
+  const client = xClient(process.env);
+  if (!client) return res.status(400).json({ ok: false, message: "Put the X Client ID on this page first, then restart the claw." });
+  const { url } = startXConnect(client, xRedirectUri(config.server.port), {});
+  res.json({ ok: true, url });
+});
+
+app.post("/api/x/disconnect", async (_req, res) => {
+  const out = await disconnectX(xClient(process.env), { fetch, dir: DATA_DIR });
+  forgetXAccount();
   broadcast("notice", { message: out.message });
   res.json(out);
 });

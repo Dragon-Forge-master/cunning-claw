@@ -203,6 +203,8 @@ export function ownSecrets(): string[] {
   return [
     path.join(HOME_ROOT, ".env"),
     path.join(DATA_DIR, "mcp-oauth.json"),
+    // The X sign-in (x-oauth.ts): a boxed command that read it could post as the operator.
+    path.join(DATA_DIR, "x-oauth.json"),
     // The key that lets a browser into the HUD (auth.ts). A boxed command
     // that could read it could open the HUD for itself and approve its own
     // cards, which is the whole of what the key is there to stop.
