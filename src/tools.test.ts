@@ -598,3 +598,66 @@ test("send_email sends the message the card showed, or nothing", async () => {
   assert.equal(await sendEmailStep(undefined, fine.ctx, fine.io), "Email sent.");
   assert.equal(fine.sent(), 1);
 });
+
+test("email accounts: the five email tools take an account only when there are several, as an enum of their names", async () => {
+  const { addAccountParams, EMAIL_TOOL_NAMES, toolDefinitions } = await import("./tools.js");
+  const { mailAccounts } = await import("./mail-provider.js");
+  // As shipped there are no named accounts: no schema carries the parameter.
+  for (const n of EMAIL_TOOL_NAMES) {
+    const d = toolDefinitions.find((t) => t.name === n)!;
+    assert.ok(d, n);
+    assert.equal("account" in ((d.input_schema as any).properties ?? {}), false, `${n} has no account parameter on a claw with one mailbox`);
+  }
+  const copy = JSON.parse(JSON.stringify(toolDefinitions));
+  addAccountParams(copy, mailAccounts({ accounts: { solo: { provider: "gmail" } } }));
+  assert.equal("account" in (copy.find((t: any) => t.name === "send_email").input_schema.properties ?? {}), false, "one account is not a choice");
+  addAccountParams(copy, mailAccounts({ default: "cjvs", accounts: { cjvs: { provider: "gmail", label: "CJVS" }, forge: { provider: "outlook", label: "Forge" } } }));
+  for (const n of EMAIL_TOOL_NAMES) {
+    const p = copy.find((t: any) => t.name === n).input_schema.properties.account;
+    assert.deepEqual(p.enum, ["cjvs", "forge"], `${n} offers only the accounts there are`);
+    assert.match(p.description, /Leave it out for cjvs/);
+  }
+  assert.equal("account" in (copy.find((t: any) => t.name === "read_file").input_schema.properties ?? {}), false, "and no other tool");
+});
+
+test("email accounts: the send card names the account it sends from, and an approved plan for one cannot send from another", async () => {
+  const { sendEmailStep } = await import("./tools.js");
+  const draft = { open: true, to: "supplier@example.com", subject: "Order", body: "Two panels, please." };
+  const cards: string[] = [];
+  const ctx = { requestApproval: async (s: string, d: string) => { cards.push(`${s}\n${d}`); return false; }, emit: () => {} } as any;
+  const io = { peek: async () => draft, send: async () => "sent", mailbox: "Gmail" as const, from: "CJVS Bodyshop <chris@cjvs.example> (Gmail)", account: "cjvs" };
+  assert.match(await sendEmailStep(undefined, ctx, io), /declined/);
+  assert.match(cards[0], /^Send this email\nFrom: CJVS Bodyshop <chris@cjvs\.example> \(Gmail\)\nTo: supplier@example\.com/);
+  // A plan approved to send from the bodyshop's account: the same recipient and
+  // subject from the personal account must still stop at a card.
+  const wo = await import("./workorder.js");
+  wo.reset();
+  const plan = wo.prepare("Order panels", [{ tool: "send_email", match: "cjvs -> supplier@example.com :: Order", summary: "Send the order" }], () => false);
+  assert.ok(plan.ok);
+  if (plan.ok) wo.activate(plan.order);
+  try {
+    let sent = 0;
+    cards.length = 0;
+    const other = { ...io, from: "Personal <chris.home@gmail.example> (Gmail)", account: "personal", send: async () => { sent++; return "sent"; } };
+    assert.match(await sendEmailStep(undefined, ctx, other), /declined/);
+    assert.equal(cards.length, 1, "the plan for cjvs does not cover a send from personal");
+    assert.equal(sent, 0);
+    cards.length = 0;
+    const same = { ...io, send: async () => { sent++; return "sent"; } };
+    assert.equal(await sendEmailStep(undefined, ctx, same), "sent", "the plan covers the account it named");
+    assert.equal(cards.length, 0);
+  } finally {
+    wo.reset();
+  }
+  // The wrong Google account open: refused with the reason, and no card.
+  const wrong = { ...io, peek: async () => ({ open: false, to: "", subject: "", body: "", refused: "Refused: Gmail account 0 in the claw's Chrome is not chris@cjvs.example" }) };
+  cards.length = 0;
+  assert.match(await sendEmailStep(undefined, ctx, wrong), /^Refused: Gmail account 0 .* not chris@cjvs\.example/);
+  assert.equal(cards.length, 0);
+});
+
+test("email accounts: data/email.json, which says which account the claw sends as, asks before every write", async () => {
+  const { isPolicyFile } = await import("./tools.js");
+  const { emailConfigPath } = await import("./mail-provider.js");
+  assert.equal(isPolicyFile(emailConfigPath()), true);
+});

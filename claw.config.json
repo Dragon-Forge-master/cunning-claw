@@ -183,6 +183,7 @@
     "fallbacks": [
       "flashlite",
       "flash",
+      "haiku",
       "lite",
       "nano"
     ],
@@ -255,7 +256,7 @@
           "in": 0.1,
           "out": 0.5
         },
-        "note": "cheapest strong brain on OpenRouter (Oct 2026) — pin it with /brain haiku to try; never chosen automatically"
+        "note": "cheapest strong brain on OpenRouter (Oct 2026) — pin it with /brain haiku to try; and the trusted fallback when Google refuses or fails (a different company, so one provider cannot stop the claw)"
       },
       {
         "id": "nano",
@@ -364,7 +365,8 @@
     "enforceTrustedBrain": true,
     "trustedBrains": [
       "pro",
-      "flash"
+      "flash",
+      "haiku"
     ],
     "cheapWhenTrivial": true,
     "cheapBrain": "lite",

@@ -240,3 +240,20 @@ test("a provider refusing an image is recognised, and other 400s are not", () =>
   assert.equal(isImageRejected(new Error("OpenAI-compatible API 402: insufficient credits")), false);
   assert.equal(isImageRejected(new Error("Unable to process input image")), false, "without a 400 it is not a refusal of the request");
 });
+
+test("a Google refusal does not stop a guarded turn: a trusted brain from another company follows flash in the chain", async () => {
+  // 15 Dec 2026: Google refused every Gemini request on the operator's
+  // OpenRouter account ("flagged for suspicious activity"). The trusted brains
+  // were pro and flash, both Google, so a turn that had read an email could
+  // only stop. Haiku is now trusted and follows flash.
+  const { isTrustedBrain } = await import("./routing.js");
+  const all = catalog();
+  const providerOf = (id: string) => String(all.find((b) => b.id === id)?.model ?? "").split("/")[0];
+  const trusted = (config.routing?.trustedBrains ?? []).filter((id) => all.some((b) => b.id === id));
+  assert.ok(new Set(trusted.map(providerOf)).size >= 2, `trusted brains span more than one maker: ${trusted.join(", ")}`);
+  const fallbacks = config.brains?.fallbacks ?? [];
+  const after = fallbacks.slice(fallbacks.indexOf("flash") + 1);
+  const next = after.map((id) => all.find((b) => b.id === id)!).find((b) => b && isTrustedBrain(b));
+  assert.ok(next, "a trusted brain follows flash in the fallbacks");
+  assert.notEqual(providerOf(next!.id), "google", "and it is not another Google model");
+});

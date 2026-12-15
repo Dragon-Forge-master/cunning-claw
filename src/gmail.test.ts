@@ -5,6 +5,8 @@ import {
   formatGmailList,
   formatGmailThread,
   gmailListUrl,
+  gmailAccountMismatch,
+  isGmailAccountUrl,
   parseGmailView,
   shouldSweepUnread,
   isGmailMailboxUrl,
@@ -172,4 +174,34 @@ test("gmail tools are on the roster, including draft and send", () => {
   for (const a of GMAIL_ACTIONS) {
     assert.ok(schema.properties?.action?.enum?.includes(a), a);
   }
+});
+
+test("gmail: a named account's lists and searches go to its own signed-in user, and only its own tab is it", () => {
+  // One mailbox, as it always was: user 0.
+  assert.equal(gmailListUrl(undefined, "inbox"), "https://mail.google.com/mail/u/0/#inbox");
+  assert.equal(gmailListUrl("from:dave", "inbox", 1), "https://mail.google.com/mail/u/1/#search/from%3Adave");
+  assert.equal(gmailListUrl(undefined, "sent", 2), "https://mail.google.com/mail/u/2/#sent");
+  // Nonsense indexes fall back to the first account rather than building a strange address.
+  assert.equal(gmailListUrl(undefined, "inbox", 42), "https://mail.google.com/mail/u/0/#inbox");
+  assert.equal(gmailListUrl(undefined, "inbox", -1), "https://mail.google.com/mail/u/0/#inbox");
+  // Which tab belongs to which account.
+  assert.equal(isGmailAccountUrl("https://mail.google.com/mail/u/1/#inbox", 1), true);
+  assert.equal(isGmailAccountUrl("https://mail.google.com/mail/u/1/#inbox", 0), false, "account 1's tab is not account 0");
+  assert.equal(isGmailAccountUrl("https://mail.google.com/mail/u/10/#inbox", 1), false, "u/10 is not u/1");
+  assert.equal(isGmailAccountUrl("https://mail.google.com/mail/#inbox", 0), true, "a bare /mail/ is the first account");
+  assert.equal(isGmailAccountUrl("https://mail.google.com/mail/#inbox", 1), false);
+  assert.equal(isGmailAccountUrl("https://accounts.google.com/signin", 0), false);
+  assert.equal(isGmailAccountUrl("https://mail.evil.example/mail/u/0/", 0), false);
+});
+
+test("gmail: the open tab must be signed in as the account's address before anything is read or sent", () => {
+  assert.equal(gmailAccountMismatch("Inbox (3) - chris@cjvs.co.uk - CJVS Mail", "chris@cjvs.co.uk"), "match");
+  assert.equal(gmailAccountMismatch("Inbox (3) - Chris@CJVS.co.uk - Gmail", "chris@cjvs.co.uk"), "match", "case does not matter");
+  // Google renumbered the accounts: user 1 is now someone else.
+  assert.equal(gmailAccountMismatch("Inbox (12) - personal.chris@gmail.com - Gmail", "chris@cjvs.co.uk"), "mismatch");
+  // An address that merely contains the wanted one is not it.
+  assert.equal(gmailAccountMismatch("Inbox - xchris@cjvs.co.uk - Gmail", "chris@cjvs.co.uk"), "mismatch");
+  // Still loading, or a sign-in page: cannot tell, so the caller waits and then refuses.
+  assert.equal(gmailAccountMismatch("Gmail", "chris@cjvs.co.uk"), "unknown");
+  assert.equal(gmailAccountMismatch("", "chris@cjvs.co.uk"), "unknown");
 });

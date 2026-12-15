@@ -19,7 +19,7 @@ import { pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted,
 import { completeOpenAi } from "./openai-compat.js";
 import { appendJournal, PRACTICE_JOURNAL_DIR, todayJournalSnippet } from "./journal.js";
 import { chromeProfileDir } from "./browser.js";
-import { describeMailChoice, resolveMailProvider } from "./mail-provider.js";
+import { describeMailChoice, mailAccounts, resolveMailProvider } from "./mail-provider.js";
 import { boxes as remoteBoxes, loadJobs as loadRemoteJobs } from "./remote.js";
 import { detected as voiceDetected } from "./voice.js";
 import { sandboxSummary } from "./sandbox.js";
@@ -70,6 +70,11 @@ function windowsShellNote(): string {
  * tools refuse it with the fix, and the model should not be surprised.
  */
 function mailboxLine(): string {
+  const set = mailAccounts();
+  if (set.ok && set.accounts.length) {
+    return `${set.accounts.length} accounts; pass account to name one, default ${set.defaultName}: ` +
+      set.accounts.map((c) => describeMailChoice(c)).join("; ");
+  }
   const r = resolveMailProvider();
   return r.ok ? describeMailChoice(r.choice) : `not set up correctly (${r.message})`;
 }

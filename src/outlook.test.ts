@@ -16,6 +16,7 @@ import {
 import { outlookFixtureHtml, type FixtureVariant } from "./outlook-fixture.js";
 import {
   EMAIL_VIEW_NAMES, OUTLOOK_ACTION_NAMES, emailActionAsks, normaliseEmailAction, resolveMailProvider, type MailChoice,
+  emailConfig, emailConfigPath, mailAccounts, mailboxFrom,
 } from "./mail-provider.js";
 import { REGISTER_TEMPLATE, guardMailboxSend, parseRegister } from "./marketing.js";
 
@@ -487,4 +488,98 @@ test("driven: a changed page and a signed-out one each say so, and nothing is do
   const signin = await outlookCheckEmail(page, env("signin"));
   assert.match(signin, /^Outlook is asking for sign-in in Cunning Claw's own Chrome/);
   assert.match(await outlookEmailAction(page, env("signin"), "archive", 0), /asking for sign-in/);
+});
+
+const THREE = {
+  default: "cjvs",
+  accounts: {
+    cjvs: { provider: "gmail", userIndex: 0, label: "CJVS Bodyshop", address: "chris@cjvs.example" },
+    personal: { provider: "gmail", userIndex: 1, label: "Personal", address: "chris.home@gmail.example" },
+    forge: { provider: "outlook", flavour: "work", label: "Dragon Forge M365" },
+  },
+};
+
+test("mail accounts: a named account, the default, and a provider alone each resolve to the right mailbox", () => {
+  const pick = (provider?: string, account?: string) => {
+    const r = resolveMailProvider(provider, THREE, account);
+    assert.ok(r.ok, r.ok ? "" : r.message);
+    return r.choice;
+  };
+  // Nothing named: the default account.
+  const def = pick();
+  assert.equal(def.account, "cjvs");
+  assert.equal(def.provider, "gmail");
+  assert.equal(def.home, "https://mail.google.com/mail/u/0/#inbox");
+  // Named: that account, whatever the default.
+  const personal = pick(undefined, "personal");
+  assert.equal(personal.provider === "gmail" && personal.userIndex, 1);
+  assert.equal(personal.home, "https://mail.google.com/mail/u/1/#inbox");
+  assert.equal(personal.address, "chris.home@gmail.example");
+  const forge = pick(undefined, "FORGE");
+  assert.equal(forge.provider, "outlook");
+  assert.equal(forge.home, "https://outlook.office.com/mail/");
+  // A provider alone: the default if it is that provider, else the first that is.
+  assert.equal(pick("gmail").account, "cjvs");
+  assert.equal(pick("outlook").account, "forge");
+  // No default written: the first account.
+  const noDefault = resolveMailProvider(undefined, { accounts: THREE.accounts });
+  assert.ok(noDefault.ok && noDefault.choice.account === "cjvs");
+});
+
+test("mail accounts: an account that is not there, or a contradiction, is refused with the list, never another mailbox", () => {
+  const unknown = resolveMailProvider(undefined, THREE, "work");
+  assert.ok(!unknown.ok);
+  assert.match(unknown.message, /no email account called "work".*cjvs \(CJVS Bodyshop, Gmail\), personal \(Personal, Gmail\), forge \(Dragon Forge M365, Outlook\)/);
+  const clash = resolveMailProvider("outlook", THREE, "personal");
+  assert.ok(!clash.ok);
+  assert.match(clash.message, /"personal" is Gmail, not Outlook/);
+  const none = resolveMailProvider("outlook", { accounts: { a: THREE.accounts.cjvs } });
+  assert.ok(!none.ok && /No Outlook account is set up/.test(none.message));
+  // An account named on a claw with one mailbox means nothing, and says so.
+  const legacy = resolveMailProvider(undefined, { provider: "gmail" }, "cjvs");
+  assert.ok(!legacy.ok && /no named email accounts/.test(legacy.message));
+});
+
+test("mail accounts: a set that cannot be told apart, or a bad entry, refuses the lot with the fix", () => {
+  const bad = (accounts: any, extra: any = {}) => {
+    const r = mailAccounts({ accounts, ...extra });
+    assert.ok(!r.ok, "should refuse");
+    return r.message;
+  };
+  assert.match(bad({ a: { provider: "gmail", userIndex: 1 }, b: { provider: "gmail", userIndex: 1 } }), /both say Gmail userIndex 1/);
+  assert.match(bad({ a: { provider: "outlook", flavour: "work" }, b: { provider: "outlook", outlookUrl: "https://outlook.office.com/mail/" } }), /both Outlook on outlook\.office\.com/);
+  assert.match(bad({ "Bad Name!": { provider: "gmail" } }), /a name is up to 32/);
+  assert.match(bad({ a: { provider: "yahoo" } }), /Use "gmail" or "outlook"/);
+  assert.match(bad({ a: { provider: "gmail", userIndex: 12 } }), /userIndex is 12/);
+  assert.match(bad({ a: { provider: "gmail", address: "not an address" } }), /is not an email address/);
+  assert.match(bad({ a: { provider: "outlook", outlookUrl: "https://evil.example/mail/" } }), /must be https on an Outlook host/);
+  assert.match(bad({ a: { provider: "gmail" } }, { default: "b" }), /default is "b", which is not one of the accounts/);
+  // One Gmail and one Outlook on different hosts is fine, as is a personal Outlook beside a work one.
+  const ok = mailAccounts({ accounts: { w: { provider: "outlook", flavour: "work" }, p: { provider: "outlook", flavour: "personal" } } });
+  assert.ok(ok.ok && ok.accounts.length === 2);
+});
+
+test("mail accounts: a claw with one mailbox behaves exactly as before", () => {
+  const g = resolveMailProvider(undefined, { provider: "gmail" });
+  assert.deepEqual(g.ok && g.choice, { provider: "gmail", label: "Gmail", home: "https://mail.google.com/mail/u/0/#inbox" });
+  const o = resolveMailProvider(undefined, { provider: "outlook", outlook: "personal" });
+  assert.ok(o.ok && o.choice.provider === "outlook" && o.choice.home === "https://outlook.live.com/mail/0/" && !o.choice.account);
+  assert.equal(mailboxFrom(g.ok ? g.choice : (null as any)), "", "Gmail's card has no From line, as it never had");
+  assert.equal(mailboxFrom(o.ok ? o.choice : (null as any)), "Outlook");
+  const named = resolveMailProvider(undefined, THREE, "personal");
+  assert.equal(mailboxFrom(named.ok ? named.choice : (null as any)), "Personal <chris.home@gmail.example> (Gmail)");
+});
+
+test("mail accounts: the operator's own data/email.json is read over claw.config.json, which an update would overwrite", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-email-"));
+  try {
+    const fallback = { provider: "outlook" };
+    assert.deepEqual(emailConfig(dir, fallback), fallback, "no file: the config's own email block, as before");
+    fs.writeFileSync(emailConfigPath(dir), JSON.stringify(THREE));
+    assert.deepEqual(emailConfig(dir, fallback), THREE);
+    fs.writeFileSync(emailConfigPath(dir), "{ not json");
+    assert.deepEqual(emailConfig(dir, fallback), fallback, "a broken file does not take the mailbox away");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

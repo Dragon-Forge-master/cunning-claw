@@ -19,6 +19,8 @@ import {
   formatGmailList,
   formatGmailThread,
   gmailListUrl,
+  gmailAccountMismatch,
+  isGmailAccountUrl,
   parseGmailView,
   shouldSweepUnread,
   gmailFocusScript,
@@ -1202,8 +1204,40 @@ function outlookTabSpec(choice: Extract<MailChoice, { provider: "outlook" }>): M
   };
 }
 
-async function gmailTab(): Promise<{ ok: true; s: CdpSession } | { ok: false; message: string }> {
-  return mailboxTab(GMAIL_TAB);
+/**
+ * The Gmail tab for this choice. A claw with one mailbox takes any Gmail tab,
+ * exactly as it always has. A named account takes only its own user index,
+ * and when it names an address the tab must be signed in as that address
+ * before anything is read or sent: Google renumbers accounts when one signs
+ * out, and the wrong account's inbox would otherwise answer, or send.
+ */
+async function gmailTab(choice?: MailChoice): Promise<{ ok: true; s: CdpSession } | { ok: false; message: string }> {
+  if (!choice || choice.provider !== "gmail" || !choice.account) return mailboxTab(GMAIL_TAB);
+  const index = choice.userIndex ?? 0;
+  const tab = await mailboxTab({
+    ...GMAIL_TAB,
+    home: choice.home,
+    isMailbox: (url) => isGmailAccountUrl(url, index),
+    isRelated: (url) => isGmailAccountUrl(url, index) || isGoogleAuthUrl(url),
+    name: `Gmail (${choice.accountLabel})`,
+  });
+  if (!tab.ok || !choice.address) return tab;
+  let verdict: "match" | "mismatch" | "unknown" = "unknown";
+  for (let i = 0; i < 12 && verdict === "unknown"; i++) {
+    const here = (await evaluate(tab.s, "({ title: document.title, url: location.href })")) as { title?: string; url?: string };
+    if (isGoogleAuthUrl(String(here?.url ?? ""))) return tab;   // the caller reports the sign-in page
+    verdict = gmailAccountMismatch(String(here?.title ?? ""), choice.address);
+    if (verdict === "unknown") await sleep(500);
+  }
+  if (verdict === "match") return tab;
+  return {
+    ok: false,
+    message: verdict === "mismatch"
+      ? `Refused: Gmail account ${index} in the claw's Chrome is not ${choice.address}, so it is not "${choice.account}" (${choice.accountLabel}). ` +
+        "Google numbers accounts by the order they signed in, and that order has changed. Nothing was read or sent. " +
+        `Open mail.google.com in the claw's Chrome, see which number ${choice.address} now is, and fix its userIndex in data/email.json.`
+      : `Refused: could not tell which account Gmail tab ${index} is signed in as, so it may not be "${choice.account}" (${choice.address}). Nothing was read or sent. Try again once Gmail has finished loading.`,
+  };
 }
 
 async function mailboxTab(spec: MailboxTabSpec): Promise<{ ok: true; s: CdpSession } | { ok: false; message: string }> {
@@ -1347,12 +1381,14 @@ export async function checkEmail(query?: string, view?: string, choice?: MailCho
   const mapped = gmailViewFor(view);
   view = mapped.view;
   if (mapped.query && !(query ?? "").trim()) query = mapped.query;
-  const tab = await gmailTab();
+  const tab = await gmailTab(choice);
   if (!tab.ok) return tab.message;
   const s = tab.s;
   const expanded = expandGmailQuery(query);
   const parsedView: GmailView = parseGmailView(view);
-  const url = gmailListUrl(query, parsedView);
+  const gmailName = choice?.accountLabel ? `Gmail (${choice.accountLabel})` : "Gmail";
+  const index = choice?.provider === "gmail" && choice.account ? choice.userIndex ?? 0 : 0;
+  const url = gmailListUrl(query, parsedView, index);
   await s.call("Page.navigate", { url });
   await settle(s, 500, 12000);
 
@@ -1363,12 +1399,12 @@ export async function checkEmail(query?: string, view?: string, choice?: MailCho
   }
 
   const heading = expanded
-    ? `Gmail search "${expanded}" — ${data.messages.length} conversations`
-    : `Gmail ${parsedView} — ${data.messages.length} conversations`;
+    ? `${gmailName} search "${expanded}" — ${data.messages.length} conversations`
+    : `${gmailName} ${parsedView} — ${data.messages.length} conversations`;
   let text = formatGmailList(data, heading);
 
   if (shouldSweepUnread(data, query, view)) {
-    await s.call("Page.navigate", { url: gmailListUrl("is:unread") });
+    await s.call("Page.navigate", { url: gmailListUrl("is:unread", "inbox", index) });
     await settle(s, 500, 10000);
     const unread = await scrapeList(s);
     if (unread.ready) {
@@ -1387,7 +1423,7 @@ export async function readEmail(index: number, choice?: MailChoice): Promise<str
     if (!t.ok) return t.message;
     return await outlookReadEmail(t.page, t.env, index);
   }
-  const tab = await gmailTab();
+  const tab = await gmailTab(choice);
   if (!tab.ok) return tab.message;
   const s = tab.s;
   const opened = await evaluate(s, `(() => {
@@ -1425,7 +1461,8 @@ export type ComposePreview = {
   /** Outlook only: a reply's quoted history follows the body in the window. */
   quoted?: boolean;
   /** How many messages are being written at once, where the mailbox can say. */
-  composes?: number;
+  composes?: number;  /** Why the window could not be looked at, when the mailbox refused (the wrong Gmail account): said as it is. */
+  refused?: string;
 };
 
 export async function peekCompose(choice?: MailChoice): Promise<ComposePreview> {
@@ -1434,8 +1471,8 @@ export async function peekCompose(choice?: MailChoice): Promise<ComposePreview> 
     if (!t.ok) return { open: false, to: "", subject: "", body: "" };
     return await outlookPeekCompose(t.page);
   }
-  const tab = await gmailTab();
-  if (!tab.ok) return { open: false, to: "", subject: "", body: "" };
+  const tab = await gmailTab(choice);
+  if (!tab.ok) return { open: false, to: "", subject: "", body: "", refused: choice?.account ? tab.message : undefined };
   const draft = await evaluate(tab.s, GMAIL_DRAFT_JS) as {
     open?: boolean; to?: string; subject?: string; body?: string; composes?: number;
   };
@@ -1473,7 +1510,7 @@ export async function draftEmail(input: {
     if (!t.ok) return t.message;
     return await outlookDraftEmail(t.page, t.env, input);
   }
-  const tab = await gmailTab();
+  const tab = await gmailTab(choice);
   if (!tab.ok) return tab.message;
   const s = tab.s;
 
@@ -1530,7 +1567,7 @@ export async function sendEmail(choice?: MailChoice): Promise<string> {
     if (!t.ok) return t.message;
     return await outlookSendEmail(t.page);
   }
-  const tab = await gmailTab();
+  const tab = await gmailTab(choice);
   if (!tab.ok) return tab.message;
   const s = tab.s;
   const before = await evaluate(s, GMAIL_COMPOSE_OPEN_JS) as { composeOpen?: boolean };
@@ -1561,7 +1598,7 @@ export async function emailAction(action: string, index?: number, choice?: MailC
   if (!GMAIL_ACTIONS.includes(action as GmailAction)) {
     return `Unknown Gmail action "${action}". Use one of: ${GMAIL_ACTIONS.join(", ")}.`;
   }
-  const tab = await gmailTab();
+  const tab = await gmailTab(choice);
   if (!tab.ok) return tab.message;
   const s = tab.s;
   if (typeof index === "number") {

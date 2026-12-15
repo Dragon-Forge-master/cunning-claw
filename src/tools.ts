@@ -41,7 +41,7 @@ import { columnsFromTsv, readScreen, readScreenHeader, MAX_FRAMES, type ScreenRe
 import { fenceUntrusted } from "./browser-ax.js";
 import { connectorGuide } from "./connector-guide.js";
 import * as marketing from "./marketing.js";
-import { describeMailChoice, emailActionAsks, normaliseEmailAction, resolveMailProvider, type MailChoice } from "./mail-provider.js";
+import { describeMailChoice, emailActionAsks, emailConfigPath, listAccounts, mailAccounts, mailboxFrom, normaliseEmailAction, resolveMailProvider, type MailChoice } from "./mail-provider.js";
 import { exportPdf } from "./export-pdf.js";
 import { siteWallTool } from "./wall.js";
 import * as receipts from "./receipts.js";
@@ -1580,6 +1580,33 @@ export const X_ACCOUNT_TOOL: Anthropic.Tool = {
 };
 if (xAllowed(config.x) && "keys" in xKeys(process.env)) toolDefinitions.push(X_ACCOUNT_TOOL);
 
+/**
+ * Named email accounts. A claw with one mailbox carries no `account` in its
+ * schemas (the roster is on a budget, tool-diet.ts); one with several gets it
+ * on the five email tools as an enum of the names it has, so the model can
+ * pick only an account that exists. Read once at import, like X: an account
+ * added to data/email.json reaches the schemas after a restart, and reaches
+ * resolveMailProvider at once.
+ */
+export const EMAIL_TOOL_NAMES = ["check_email", "read_email", "draft_email", "send_email", "email_action"] as const;
+export function addAccountParams(defs: Anthropic.Tool[], accounts: ReturnType<typeof mailAccounts>): void {
+  if (!accounts.ok || accounts.accounts.length < 2) return;
+  const names = accounts.accounts.map((a) => a.account);
+  const description = `Which mailbox: ${listAccounts(accounts.accounts)}. Leave it out for ${accounts.defaultName}. ` +
+    "Read, draft and send in the same account the conversation is about.";
+  for (const d of defs) {
+    if (!(EMAIL_TOOL_NAMES as readonly string[]).includes(d.name)) continue;
+    const schema = d.input_schema as { properties?: Record<string, unknown> };
+    schema.properties = { ...(schema.properties ?? {}), account: { type: "string", enum: names, description } };
+  }
+}
+addAccountParams(toolDefinitions, mailAccounts());
+
+/** A first line naming the account a result came from, when there are several; nothing otherwise. */
+function accountLine(choice: MailChoice): string {
+  return choice.accountLabel ? `Account: ${choice.account} (${choice.accountLabel}${choice.address ? `, ${choice.address}` : ""})\n` : "";
+}
+
 // ---------------------------------------------------------------------------
 // Command policy
 // ---------------------------------------------------------------------------
@@ -2179,7 +2206,8 @@ const ours = (p: string): string => landingPath(p);
 
 export function isPolicyFile(p: string): boolean {
   const abs = landingPath(p);
-  return [CONFIG_FILE, ...[ROOT, HOME_ROOT].flatMap((r) => [path.join(r, "claw.config.json"), path.join(r, ".env")])]
+  // data/email.json: which account the claw reads and sends as (mail-provider.ts).
+  return [CONFIG_FILE, emailConfigPath(), ...[ROOT, HOME_ROOT].flatMap((r) => [path.join(r, "claw.config.json"), path.join(r, ".env")])]
     .some((f) => abs === ours(f));
 }
 
@@ -2623,6 +2651,10 @@ type ComposeIo = {
   send: () => Promise<string>;
   /** Which mailbox the window is in; Gmail when unsaid, as it always was. */
   mailbox?: "Gmail" | "Outlook";
+  /** The card's From line (mailboxFrom): the account's name and address when there are several. */
+  from?: string;
+  /** The named account, when there are several; pinned in the work-order match. */
+  account?: string;
 };
 
 /**
@@ -2634,18 +2666,19 @@ type ComposeIo = {
  * place for the consent check to be forgotten.
  */
 export async function sendEmailStep(
-  input: { marketing?: boolean; provider?: string } | undefined,
+  input: { marketing?: boolean; provider?: string; account?: string } | undefined,
   ctx: ToolContext,
   io?: ComposeIo,
 ): Promise<string> {
   if (!io) {
-    const picked = resolveMailProvider(input?.provider);
+    const picked = resolveMailProvider(input?.provider, undefined, input?.account);
     if (!picked.ok) return picked.message;
     const choice = picked.choice;
-    io = { peek: () => browser.peekCompose(choice), send: () => browser.sendEmail(choice), mailbox: choice.label };
+    io = { peek: () => browser.peekCompose(choice), send: () => browser.sendEmail(choice), mailbox: choice.label, from: mailboxFrom(choice), account: choice.account };
   }
   const mailbox = io.mailbox ?? "Gmail";
   const preview = await io.peek();
+  if (preview.refused) return preview.refused;
   if (!preview.open) return "No compose window is open. draft_email first.";
   // The card is read from one compose window and Send goes to the one with
   // the caret. With two open they need not be the same: the card showed a
@@ -2667,9 +2700,11 @@ export async function sendEmailStep(
     // The recipient alone would let an approved "email the accountant"
     // step carry ANY body — including whatever the model read this
     // session. Pin the subject too, and show the body on the step event.
-    { tool: "send_email", match: `${preview.to || "(unknown)"} :: ${preview.subject || "(none)"}` },
+    // With several accounts the account is pinned too: a plan approved to send
+    // from one mailbox must not carry a send from another.
+    { tool: "send_email", match: `${io.account ? `${io.account} -> ` : ""}${preview.to || "(unknown)"} :: ${preview.subject || "(none)"}` },
     guard.verdict === "card" ? guard.title : "Send this email",
-    (mailbox === "Gmail" ? "" : `From: ${mailbox}\n`) +
+    ((io.from ?? (mailbox === "Gmail" ? "" : mailbox)) ? `From: ${io.from ?? mailbox}\n` : "") +
       `To: ${mailbox === "Gmail" ? preview.to || "(unknown)" : shownTo}\nSubject: ${preview.subject || "(none)"}\n\n${preview.body || "(empty body)"}` +
       (preview.quoted ? "\n\n(+ the earlier messages, quoted below it as Outlook does)" : "") +
       (guard.verdict === "card" ? `\n\n${guard.note}` : ""),
@@ -2692,12 +2727,12 @@ export async function sendEmailStep(
  * "trash" on Outlook can slip past the card by being the other mailbox's word.
  */
 export async function emailActionStep(
-  input: { action?: unknown; index?: unknown; provider?: unknown } | undefined,
+  input: { action?: unknown; index?: unknown; provider?: unknown; account?: unknown } | undefined,
   ctx: ToolContext,
   act: (action: string, index: number | undefined, choice: MailChoice) => Promise<string> =
     (action, index, choice) => browser.emailAction(action, index, choice),
 ): Promise<string> {
-  const picked = resolveMailProvider(input?.provider);
+  const picked = resolveMailProvider(input?.provider, undefined, input?.account);
   if (!picked.ok) return picked.message;
   const choice = picked.choice;
   const named = normaliseEmailAction(choice.provider, String(input?.action ?? ""));
@@ -2707,7 +2742,7 @@ export async function emailActionStep(
   if (emailActionAsks(choice.provider, action)) {
     const what = choice.provider === "outlook" && action === "delete" ? "delete (to Deleted Items)" : action;
     const ok = await ctx.requestApproval(
-      `${choice.label}: ${what}`,
+      `${choice.accountLabel ? `${choice.accountLabel} (${choice.label})` : choice.label}: ${what}`,
       typeof index === "number"
         ? `Action ${what} on conversation ${index}`
         : `Action ${what} on the open conversation`,
@@ -3332,17 +3367,17 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           taskGrant: taskGrantActive,
         });
       case "check_email": {
-        const picked = resolveMailProvider(input?.provider);
+        const picked = resolveMailProvider(input?.provider, undefined, input?.account);
         if (!picked.ok) return picked.message;
-        return await browser.checkEmail(input.query, input.view, picked.choice);
+        return accountLine(picked.choice) + await browser.checkEmail(input.query, input.view, picked.choice);
       }
       case "read_email": {
-        const picked = resolveMailProvider(input?.provider);
+        const picked = resolveMailProvider(input?.provider, undefined, input?.account);
         if (!picked.ok) return picked.message;
-        return await browser.readEmail(input.index, picked.choice);
+        return accountLine(picked.choice) + await browser.readEmail(input.index, picked.choice);
       }
       case "draft_email": {
-        const picked = resolveMailProvider(input?.provider);
+        const picked = resolveMailProvider(input?.provider, undefined, input?.account);
         if (!picked.ok) return picked.message;
         return await browser.draftEmail({
           to: input.to,
@@ -3350,7 +3385,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           body: String(input.body ?? ""),
           reply: Boolean(input.reply),
           replyAll: Boolean(input.replyAll),
-        }, picked.choice);
+        }, picked.choice).then((r) => accountLine(picked.choice) + r);
       }
       case "send_email": return await sendEmailStep(input, ctx);
       case "marketing_audience":

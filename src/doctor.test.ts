@@ -202,3 +202,26 @@ test("essential failures are the ones that fail the process", () => {
     { id: "brains", status: "fail", essential: true, line: "✗ brains" },
   ]), true);
 });
+
+test("doctor: every named email account is listed with the default marked, and two Gmail accounts with no address are a warning", () => {
+  const three = {
+    default: "cjvs",
+    accounts: {
+      cjvs: { provider: "gmail", userIndex: 0, label: "CJVS Bodyshop", address: "chris@cjvs.example" },
+      personal: { provider: "gmail", userIndex: 1, label: "Personal" },
+      forge: { provider: "outlook", flavour: "work", label: "Dragon Forge M365" },
+    },
+  };
+  const r = emailCheck(three);
+  assert.equal(r.status, "warn");
+  assert.match(r.line, /3 accounts/);
+  assert.match(r.line, /\* cjvs: CJVS Bodyshop <chris@cjvs\.example>, Gmail account 0/);
+  assert.match(r.line, /personal: Personal, Gmail account 1/);
+  assert.match(r.line, /forge: Dragon Forge M365, Outlook on outlook\.office\.com/);
+  assert.match(r.line, /Give personal an "address"/);
+  const checked = emailCheck({ ...three, accounts: { ...three.accounts, personal: { ...three.accounts.personal, address: "home@gmail.example" } } });
+  assert.equal(checked.status, "ok");
+  const broken = emailCheck({ accounts: { a: { provider: "gmail", userIndex: 0 }, b: { provider: "gmail", userIndex: 0 } } });
+  assert.equal(broken.status, "warn");
+  assert.match(broken.line, /both say Gmail userIndex 0.*data\/email\.json/);
+});

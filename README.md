@@ -783,6 +783,40 @@ real outlook.office.com or outlook.live.com mailbox.** Calendar and OneDrive nee
 the Microsoft Graph connection planned in
 [docs/OUTLOOK-GRAPH-PLAN.md](docs/OUTLOOK-GRAPH-PLAN.md).
 
+## More than one mailbox
+
+Several Gmail accounts, an Outlook account beside them, or both. Sign each one in once in
+Cunning Claw's own Chrome, then describe them in `data/email.json` (in the claw's data folder, not
+`claw.config.json`, so an update never trips over it):
+
+```json
+{
+  "default": "cjvs",
+  "accounts": {
+    "cjvs":     { "provider": "gmail",   "userIndex": 0, "label": "CJVS Bodyshop", "address": "you@cjvs.co.uk" },
+    "personal": { "provider": "gmail",   "userIndex": 1, "label": "Personal",      "address": "you@gmail.com" },
+    "forge":    { "provider": "outlook", "flavour": "work", "label": "Dragon Forge M365" }
+  }
+}
+```
+
+`userIndex` is Google's own number for each signed-in account: 0 for the first you signed in, 1 for
+the second, as in `mail.google.com/mail/u/1/`. Restart him, and the five email tools take an
+`account`, from those names only. Leave it out and he uses the default.
+
+What holds, each with a test:
+
+- **Every send card says which account it is from**, name and address, and an approved plan for
+  one account does not cover a send from another.
+- **Gmail is checked before anything is read or sent.** Google renumbers accounts when one signs
+  out, so `u/1` can become someone else. With an `address` given, he reads the open tab's account
+  and refuses if it is not that address. `npm run doctor` warns about two Gmail accounts without one.
+- **Writing `data/email.json` always asks**, like `.env`: which account he sends as is not something
+  a page he read should be able to change.
+- Two Outlook accounts on the same Outlook site are refused: one browser holds one sign-in per site.
+
+With no `data/email.json` he uses the `email` setting in `claw.config.json`, exactly as before.
+
 ## MCP
 
 Cunning Claw speaks the same `mcpServers` files Claude Code and Cursor use, over the

@@ -120,10 +120,43 @@ export function parseGmailView(raw?: string): GmailView {
   return (v in VIEWS ? v : "inbox") as GmailView;
 }
 
-export function gmailListUrl(query?: string, view: GmailView = "inbox"): string {
+/**
+ * A list view or search in one signed-in Google account. Google numbers the
+ * accounts in a browser by the order they signed in (/mail/u/0/, /u/1/, ...);
+ * 0 is the first, and the only one a claw with one mailbox ever used.
+ */
+export function gmailListUrl(query?: string, view: GmailView = "inbox", userIndex = 0): string {
+  const u = Number.isInteger(userIndex) && userIndex >= 0 && userIndex <= 9 ? userIndex : 0;
   const q = expandGmailQuery(query);
-  if (q) return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(q)}`;
-  return `https://mail.google.com/mail/u/0/#${VIEWS[parseGmailView(view)] ?? "inbox"}`;
+  if (q) return `https://mail.google.com/mail/u/${u}/#search/${encodeURIComponent(q)}`;
+  return `https://mail.google.com/mail/u/${u}/#${VIEWS[parseGmailView(view)] ?? "inbox"}`;
+}
+
+/**
+ * A tab that is Gmail for this one signed-in account: /mail/u/<n>/. For the
+ * first account, a bare /mail/ (no /u/) is that account too, as Google serves it.
+ */
+export function isGmailAccountUrl(url: string, userIndex: number): boolean {
+  if (!isGmailMailboxUrl(url)) return false;
+  const p = hostPath(url);
+  if (!p) return false;
+  const m = p.path.match(/^\/mail\/u\/(\d+)(\/|$)/);
+  if (m) return Number(m[1]) === userIndex;
+  return userIndex === 0 && /^\/mail(\/|$)/.test(p.path);
+}
+
+/**
+ * Whether the open Gmail tab is signed in as the address an account names.
+ * Gmail's title carries it: "Inbox (3) - someone@example.com - Gmail". The
+ * user index alone is not enough: sign out of one account and the others
+ * renumber, and /u/1/ is then a different person. "unknown" while the title
+ * holds no address yet (still loading, or a sign-in page).
+ */
+export function gmailAccountMismatch(title: string, address: string): "match" | "mismatch" | "unknown" {
+  const t = String(title ?? "").toLowerCase();
+  const found = t.match(/[^\s@<>()"]+@[a-z0-9.-]+\.[a-z]{2,24}/g);
+  if (!found) return "unknown";
+  return found.includes(address.trim().toLowerCase()) ? "match" : "mismatch";
 }
 
 function hostPath(url: string): { host: string; path: string } | null {

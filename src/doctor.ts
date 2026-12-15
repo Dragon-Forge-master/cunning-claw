@@ -20,7 +20,7 @@ import { relayConfig, relayDoctorLine, siteAppDoctorLine } from "./pocket-relay.
 import { sandboxDoctor } from "./sandbox.js";
 import { foremanDoctor } from "./foreman.js";
 import { DOCUMENT_TOOLS } from "./documents.js";
-import { describeMailChoice, resolveMailProvider, type EmailConfig } from "./mail-provider.js";
+import { describeMailChoice, emailConfig, mailAccounts, resolveMailProvider, type EmailConfig } from "./mail-provider.js";
 
 const execFileAsync = promisify(execFile);
 import { detect, piperMissing } from "./voice.js";
@@ -539,7 +539,24 @@ export async function runDoctor(): Promise<DoctorCheck[]> {
  * says what to do rather than claiming it is done. A bad email setting is a
  * warning with the fix: the tools refuse it, and better to hear it here.
  */
-export function emailCheck(cfg: EmailConfig = config.email): DoctorCheck {
+export function emailCheck(cfg: EmailConfig = emailConfig()): DoctorCheck {
+  const set = mailAccounts(cfg);
+  if (!set.ok) return row("email", "warn", false, `Email: ${set.message} The accounts are in data/email.json.`);
+  if (set.accounts.length) {
+    const lines = set.accounts.map((a) => `  ${a.account === set.defaultName ? "*" : " "} ${describeMailChoice(a)}`);
+    // Two Gmail accounts told apart by number alone: Google renumbers them
+    // when one signs out, and without an address nothing can notice.
+    const unchecked = set.accounts.filter((a) => a.provider === "gmail" && !a.address);
+    const gmails = set.accounts.filter((a) => a.provider === "gmail").length;
+    const warn = gmails > 1 && unchecked.length > 0;
+    return row(
+      "email",
+      warn ? "warn" : "ok",
+      false,
+      `Email: ${set.accounts.length} accounts (* is the default), each signed in once in Cunning Claw's own Chrome:\n${lines.join("\n")}` +
+        (warn ? `\n  Give ${unchecked.map((a) => a.account).join(", ")} an "address" in data/email.json, so the claw can check it has the right Google account open before it reads or sends.` : ""),
+    );
+  }
   const r = resolveMailProvider(undefined, cfg);
   if (!r.ok) return row("email", "warn", false, `Email: ${r.message} The setting is "email" in claw.config.json.`);
   const guide = r.choice.provider === "outlook" ? "outlook" : "gmail";
