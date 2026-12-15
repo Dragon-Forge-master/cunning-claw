@@ -339,7 +339,8 @@ short. For a private line, run your own ntfy server (`ntfy.server` in
 ### X (x.com)
 
 Optional, and off until you connect it. With your own X developer app he can do two things
-through X's API: **post one status** you have read, and **read the mentions** of your account.
+through X's API: **post** a status you have read, with a picture if you like; **list your own
+posts** and **delete** the ones you choose; and **read the mentions** of your account.
 
 1. At [developer.x.com](https://developer.x.com), open your app (or make one). Under *User
    authentication settings*, turn on **OAuth 2.0**, choose **Native App**, give it **Read and
@@ -350,6 +351,9 @@ through X's API: **post one status** you have read, and **read the mentions** of
    Secret (`X_CLIENT_SECRET`).
 3. Press **Connect X** on the Keys page and approve on X. He is connected; **Disconnect** on the
    same page forgets the sign-in and asks X to cancel it.
+
+A connection made before pictures were added (15 December 2026) lacks X's picture permission:
+press **Disconnect** and **Connect X** once, and the claw says so if you try.
 
 The sign-in lasts until you disconnect: X's access token runs for two hours and he renews it
 himself. An app made before X switched them off can still use the four older keys
@@ -366,6 +370,14 @@ What holds, each with a test in `src/x.test.ts` or `src/x-oauth.test.ts`:
   X charges when the post holds a link. No "allow for this task" and no approved plan covers a
   post; the next one asks again.
 - A post that is too long, or holds anything that looks like a key, is refused before any card.
+- **A picture is shown on the card**, and a card with a picture is answered on the HUD and
+  nowhere else: not from a phone, not by voice, because neither shows the picture. Saying no
+  still works from anywhere. The file is judged a picture by its bytes (PNG, JPEG, GIF or
+  WebP, 5 MB at most), never by its name, and the claw's secret files are refused.
+- **A delete shows what goes.** The claw looks the posts up on X first, so the card shows X's
+  own text for each, at most 20 to a card, and says it cannot be undone. A post that is not
+  yours is named and left alone. X allows 50 deletions every 15 minutes; the claw stops at the
+  limit and says how many went.
 - **Mentions are strangers' words.** They arrive fenced, and a turn that reads them is treated
   like one that read a web page.
 - **Only you can connect him.** The sign-in starts from the Keys page, never from a tool, and

@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import type { CardPicture } from "./card-picture.js";
+
+export type { CardPicture };
 
 /**
  * The approval registry — y llw's bookkeeping. Moved out of server.ts so the
@@ -32,6 +35,7 @@ export const PRACTICE_LABEL = "PRACTICE · nothing real will happen";
 export const PRACTICE_CLAIM_REMOVED = "[text claiming this is practice was removed — this card is REAL]";
 
 export type SettledBy = "hud" | "phone" | "voice" | "timeout" | "cancel";
+
 
 export interface PracticeDecision {
   approved: boolean;
@@ -76,6 +80,8 @@ export interface ApprovalDeps {
 
 interface Pending {
   practice: boolean;
+  /** Carries a picture: only the HUD, where it is shown, may approve it. */
+  hudOnly?: boolean;
   /** The two words that approve this card by voice. Real cards only. */
   spoken?: [string, string];
   /** True when the card's own text contains the passphrase: then only the code answers it. */
@@ -215,8 +221,8 @@ export function createApprovals(deps: ApprovalDeps) {
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((t: unknown) => clearTimeout(t as NodeJS.Timeout));
 
-  /** A real card: the HUD, both phone lines, ntfy, and the timeout. */
-  function request(summary: string, detail: string): Promise<boolean> {
+  /** A real card: the HUD, both phone lines, ntfy, and the timeout. With a picture, the HUD alone (CardPicture). */
+  function request(summary: string, detail: string, opts: { picture?: CardPicture } = {}): Promise<boolean> {
     const s = defusePracticeClaim(summary);
     const d = defusePracticeClaim(detail);
     return new Promise((resolve) => {
@@ -235,6 +241,13 @@ export function createApprovals(deps: ApprovalDeps) {
         resolve(approved);
       };
       timer = setTimer(() => finish(false, "timeout"), deps.timeoutMs());
+      if (opts.picture) {
+        const pic = { mime: opts.picture.mime, data: opts.picture.data, name: defusePracticeClaim(opts.picture.name) };
+        pending.set(id, { practice: false, hudOnly: true, finish });
+        deps.broadcast("approval_request", { id, summary: s, detail: d, picture: pic, hudOnly: true });
+        deps.alert.send(id, `${s} (it has a picture: look at it and answer on the claw's screen)`);
+        return;
+      }
       const spoken = drawCode();
       // byPassphrase says the passphrase may answer this card (a yes/no,
       // never the phrase), so the claw reads it aloud for an operator who is
@@ -288,6 +301,8 @@ export function createApprovals(deps: ApprovalDeps) {
     if (!p) return false;
     const by = opts.by ?? "hud";
     if (p.practice && by === "phone") return false;
+    // A picture card is approved where the picture is shown. A phone may still say no.
+    if (p.hudOnly && by === "phone" && approved) return false;
     p.finish(Boolean(approved), by, opts.scope === "task" ? "task" : undefined);
     return true;
   }
@@ -302,10 +317,13 @@ export function createApprovals(deps: ApprovalDeps) {
   /** An answer heard by the HUD's microphone (the rules are above SPOKEN_WORDS). */
   function settleSpoken(text: string): SpokenOutcome {
     const heard = normaliseSpoken(text);
+    // Every real card can be refused by voice; only a card with a code can be
+    // approved by it. A picture card has no code (CardPicture): it waits for the HUD.
+    if (![...pending.values()].some((p) => !p.practice)) return { outcome: "nothing-pending" };
     const real = [...pending.entries()].filter(([, p]) => !p.practice && p.spoken);
-    if (real.length === 0) return { outcome: "nothing-pending" };
     const phrase = usablePassphrase(deps.passphrase?.());
     if (phrase && saidPassphrase(text, phrase)) {
+      if (real.length === 0) return { outcome: "not-an-answer" };
       if (real.length !== 1) return { outcome: "ambiguous", count: real.length };
       // The phrase is in this card's own text: it cannot answer it. Not a
       // denial either; the operator is told to use the code.

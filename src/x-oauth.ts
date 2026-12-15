@@ -27,8 +27,8 @@ import path from "node:path";
  *     mismatch (callbackStateOk in mcp-oauth.ts says why that matters). A page
  *     that sends a browser to the callback with a code of its own gets nothing
  *     stored.
- *   - Scopes are the least that posting and reading mentions need, plus
- *     offline.access, without which the sign-in lasts two hours.
+ *   - Scopes are the least that posting (with a picture) and reading mentions
+ *     need, plus offline.access, without which the sign-in lasts two hours.
  *   - Tokens live in data/x-oauth.json, owner-only, and are listed with the
  *     claw's other secrets (paths.ts for read_file, sandbox.ts for the box).
  *     They never enter a transcript: no tool returns them, and a refusal from
@@ -44,7 +44,10 @@ import path from "node:path";
 export const X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize";
 export const X_TOKEN_URL = "https://api.x.com/2/oauth2/token";
 export const X_REVOKE_URL = "https://api.x.com/2/oauth2/revoke";
-export const X_SCOPES = ["tweet.read", "tweet.write", "users.read", "offline.access"] as const;
+// "media" is X's permission to upload a picture for a post (it replaced
+// media.write). Added after the first release of Connect X: a sign-in made
+// before it lacks the scope, which xHasScope lets x.ts say plainly.
+export const X_SCOPES = ["tweet.read", "tweet.write", "users.read", "offline.access", "media"] as const;
 export const X_CALLBACK_PATH = "/x/callback";
 /** How long a started sign-in waits for X to send the browser back. */
 const PENDING_MS = 10 * 60_000;
@@ -300,6 +303,16 @@ export function xConnection(env: NodeJS.ProcessEnv, port: number, dir: string): 
 export function xSignedInAs(client: XClient | null, dir: string): { id: string; username: string } | null {
   const t = storedFor(client, dir);
   return t?.id && t.username ? { id: t.id, username: t.username } : null;
+}
+
+/**
+ * Whether the stored sign-in carries a scope. X lists what it granted in the
+ * token response; a sign-in with no list on record is taken at its word.
+ */
+export function xHasScope(client: XClient | null, dir: string, scope: string): boolean {
+  const t = storedFor(client, dir);
+  if (!t) return false;
+  return typeof t.scope !== "string" || t.scope.split(/\s+/).includes(scope);
 }
 
 /** Test seam: forget started sign-ins and any refresh in flight. */

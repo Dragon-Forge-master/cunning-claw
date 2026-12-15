@@ -1280,7 +1280,7 @@ es.addEventListener("timer_fired", (e) => {
 });
 
 es.addEventListener("approval_request", (e) => {
-  const { id, summary, detail, practice, label, spoken, byPassphrase, passphraseSet } = sseData(e);
+  const { id, summary, detail, practice, label, spoken, byPassphrase, passphraseSet, picture, hudOnly } = sseData(e);
   const card = document.createElement("div");
   card.className = "approval-card";
   card.id = `approval-${id}`;
@@ -1294,6 +1294,27 @@ es.addEventListener("approval_request", (e) => {
     </div>`;
   card.querySelector(".ttl-what").textContent = summary;   // text, so & and < are safe
   card.querySelector("pre").textContent = detail;
+  // A picture the card would publish (CardPicture in src/approvals.ts). Built
+  // as an element with a data: address of one of four image types and clean
+  // base64, so nothing in the event is ever read as markup or as another kind
+  // of file. Such a card is answered here and nowhere else.
+  const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+  if (picture && PICTURE_TYPES.includes(picture.mime) && typeof picture.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(picture.data)) {
+    const fig = document.createElement("div");
+    fig.className = "picture";
+    const img = document.createElement("img");
+    img.alt = "The picture that would be posted: " + String(picture.name || "picture");
+    img.src = `data:${picture.mime};base64,${picture.data}`;
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    cap.textContent = `▲ ${String(picture.name || "picture")} · this picture goes public too · answer on this screen only`;
+    fig.append(img, cap);
+    card.querySelector("pre").after(fig);
+  } else if (hudOnly === true) {
+    // A picture card whose picture could not be shown is not one to approve.
+    card.querySelector(".yes").disabled = true;
+    card.querySelector(".task").disabled = true;
+  }
   // The spoken code (src/approvals.ts): two words shown here and nowhere else,
   // never read aloud, so nothing the microphone can hear can know them.
   if (practice !== true && typeof spoken === "string" && spoken) {

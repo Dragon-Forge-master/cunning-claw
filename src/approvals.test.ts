@@ -296,3 +296,48 @@ test("the claw invites the passphrase only while a HUD is listening, and it stil
     "SAY switched on after the card went up still answers it");
   assert.equal(await card, true);
 });
+
+test("a card with a picture is shown and answered on the HUD alone: no phone card, no Pocket, no spoken code, and a phone's yes is refused", async () => {
+  const r = rig();
+  const picture = { mime: "image/png" as const, data: "iVBORw0KGgo=", name: "launch.png" };
+  const p = r.approvals.request("Post this to X, with a picture", "As @dragon_forge_ai…", { picture });
+  const card = lastRequest(r.events);
+  assert.deepEqual(card.picture, picture, "the HUD gets the picture itself");
+  assert.equal(card.hudOnly, true);
+  assert.equal(card.spoken, undefined, "no spoken code: a voice answer is given without looking");
+  assert.equal(card.byPassphrase, undefined);
+  assert.deepEqual(r.phoneCards, [], "Telegram and Discord show text: no card there");
+  assert.equal(r.alerts.length, 1, "ntfy says where to look");
+  assert.equal(r.approvals.settle(card.id, true, { by: "phone" }), false, "a phone cannot approve a picture it never showed");
+  assert.equal(r.approvals.isPractice(card.id), false);
+  // Still pending after both: only the HUD's yes approves it.
+  assert.equal(r.approvals.settle(card.id, true), true);
+  assert.equal(await p, true);
+});
+
+test("a picture card can still be refused from a phone or by voice: saying no is always safe", async () => {
+  const r = rig();
+  const pic = { picture: { mime: "image/jpeg" as const, data: "/9j/4AAQ", name: "a.jpg" } };
+  const byPhone = r.approvals.request("Post this to X, with a picture", "d", pic);
+  assert.equal(r.approvals.settle(lastRequest(r.events).id, false, { by: "phone" }), true);
+  assert.equal(await byPhone, false);
+  const byVoice = r.approvals.request("Post this to X, with a picture", "d", pic);
+  r.approvals.settleSpoken("no");
+  assert.equal(await byVoice, false);
+});
+
+test("a passphrase never approves a picture card, even when it is the only card waiting", async () => {
+  const events: { event: string; data: any }[] = [];
+  const a = createApprovals({
+    broadcast: (event, data) => events.push({ event, data }),
+    phones: [], alert: { send: () => {}, settled: () => {} }, timeoutMs: () => 180_000, grantForTask: () => {},
+    passphrase: () => "crack on", listening: () => true,
+    setTimer: () => 1, clearTimer: () => {},
+  });
+  let settled: boolean | null = null;
+  void a.request("Post this to X, with a picture", "d", { picture: { mime: "image/png", data: "iVBORw0KGgo=", name: "p.png" } }).then((v) => { settled = v; });
+  const out = a.settleSpoken("crack on");
+  assert.notEqual(out.outcome, "approved");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(settled, null, "still waiting for the HUD");
+});

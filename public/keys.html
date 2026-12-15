@@ -147,7 +147,7 @@ async function xPanel(list) {
   top.append(h, badge);
   const hint = document.createElement("div"); hint.className = "hint";
   hint.textContent = st.connected
-    ? "He can post to X as this account (a card every time) and read its mentions. Disconnect forgets the sign-in on this machine and asks X to cancel it."
+    ? "He can post to X as this account, with a picture if you like, delete your posts, and read your mentions: a card every time. Disconnect forgets the sign-in on this machine and asks X to cancel it."
     : st.clientId
       ? "Press Connect X, approve on X in the tab that opens, and come back here. You can cancel it any time with Disconnect, or on X under Settings, Connected apps."
       : "Put the X Client ID above first and press SAVE; then this button appears.";

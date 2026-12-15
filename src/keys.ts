@@ -66,7 +66,7 @@ export const KEY_ROSTER: KeySpec[] = [
   { name: "X_CLIENT_SECRET", label: "X Client Secret (only some apps)", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
     hint: "Leave this empty if you chose Native App. Only an app set up as a Web App, Automated App or bot has a Client Secret, shown once beside the Client ID." },
   { name: "X_API_KEY", label: "X API key (older apps)", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
-    hint: "Only for an X app made before X switched these keys off for new apps; they stop working on 31 March 2027, so Connect X above is the better way. From developer.x.com, your app, Keys and tokens: the API Key (also called the consumer key). All four X keys are needed; with all four saved, he can post to X (always a card first) and read your mentions." },
+    hint: "Only for an X app made before X switched these keys off for new apps; they stop working on 31 March 2027, so Connect X above is the better way. From developer.x.com, your app, Keys and tokens: the API Key (also called the consumer key). All four X keys are needed; with all four saved, he can post to X and delete your posts (always a card first) and read your mentions." },
   { name: "X_API_SECRET", label: "X API key secret", applies: "live", where: "https://developer.x.com/en/portal/dashboard",
     hint: "The API Key Secret, shown once beside the API key." },
   { name: "X_ACCESS_TOKEN", label: "X access token", applies: "live", where: "https://developer.x.com/en/portal/dashboard",

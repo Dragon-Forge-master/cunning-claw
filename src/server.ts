@@ -382,7 +382,7 @@ app.post("/api/approve", (req, res) => {
 });
 
 // --- Chat -------------------------------------------------------------------
-const agentEvents: AgentEvents = { emit: broadcast, requestApproval: (summary, detail) => approvals.request(summary, detail) };
+const agentEvents: AgentEvents = { emit: broadcast, requestApproval: (summary, detail, opts) => approvals.request(summary, detail, opts) };
 
 // --- Learn mode (src/learn.ts) ------------------------------------------------
 // Every route below is the operator's own HUD, behind requireAuth. Nothing else

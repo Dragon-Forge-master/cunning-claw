@@ -206,6 +206,10 @@ main { display: flex; flex: 1; gap: 14px; min-height: 0; position: relative; }
 .approval-card .ttl { color: var(--amber); font-size: 11px; letter-spacing: 2px; margin-bottom: 6px; }
 .approval-card pre { font-size: 12px; color: var(--text); white-space: pre-wrap; max-height: 140px; overflow-y: auto; margin: 6px 0; }
 /* The spoken code: read off the glass, never said by the claw. */
+/* The picture a card is about to publish (an X post's image): shown whole, so it can be checked. */
+.approval-card .picture { margin: 6px 0; }
+.approval-card .picture img { display: block; max-width: 100%; max-height: 260px; border: 1px solid var(--amber); background: #000; }
+.approval-card .picture .cap { font-size: 11px; letter-spacing: 1px; color: var(--amber); margin-top: 4px; }
 .approval-card .say { font-size: 11px; letter-spacing: 1px; color: var(--muted, #8aa); margin: 4px 0 2px; }
 .approval-card .say b { color: var(--cyan); letter-spacing: 2px; }
 .approval-card .say-set { color: var(--cyan); }

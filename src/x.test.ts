@@ -191,7 +191,8 @@ test("x: through the claw's own tool door, as installed, it is not set up, says 
   const ctx: any = { requestApproval: async () => { cards++; return true; }, emit: () => {} };
   assert.match(String(await executeTool("x_account", { action: "post", text: "hello" }, ctx)), /X is not set up\. .*Keys page/);
   assert.match(String(await executeTool("x_account", { action: "mentions" }, ctx)), /X is not set up/);
-  assert.match(String(await executeTool("x_account", { action: "delete" }, ctx)), /must be 'post' or 'mentions'/);
+  assert.match(String(await executeTool("x_account", { action: "delete", ids: ["1"] }, ctx)), /X is not set up/);
+  assert.match(String(await executeTool("x_account", { action: "repost" }, ctx)), /must be 'post', 'mentions', 'posts' or 'delete'/);
   assert.equal(cards, 0);
   // Turning X on must never mean editing a file that an update pulls from git.
   const shipped = JSON.parse(fs.readFileSync(new URL("../claw.config.json", import.meta.url), "utf-8"));

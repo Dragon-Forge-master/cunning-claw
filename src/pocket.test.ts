@@ -321,6 +321,17 @@ test("approving needs a fresh assertion bound to that approval, and settles thro
   } finally { await r.close(); }
 });
 
+test("a card with a picture never reaches the phone: it is answered on the HUD, where the picture is shown", async () => {
+  const r = await rig();
+  try {
+    const ph = await pair(r);
+    r.pocket.onEvent("approval_request", { id: "pic-1", summary: "Post this to X, with a picture", detail: "d", picture: { mime: "image/png", data: "iVBORw0KGgo=", name: "p.png" }, hudOnly: true });
+    r.pocket.onEvent("approval_request", { id: "card-b", summary: "Run: ls", detail: "ls" });
+    const listed = await phoneCall(r, ph, "GET", "/approvals");
+    assert.deepEqual(listed.json.approvals.map((a: { id: string }) => a.id), ["card-b"]);
+  } finally { await r.close(); }
+});
+
 test("a replayed approval assertion is refused", async () => {
   const r = await rig();
   try {

@@ -1,3 +1,4 @@
+import type { CardPicture } from "./card-picture.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,7 +39,7 @@ export const CONTEXT_END = "[/context]";
 
 export interface AgentEvents {
   emit(event: string, data: unknown): void;
-  requestApproval(summary: string, detail: string): Promise<boolean>;
+  requestApproval(summary: string, detail: string, opts?: { picture?: CardPicture }): Promise<boolean>;
 }
 
 const client = new Anthropic();
@@ -1009,9 +1010,9 @@ export async function runTurn(
   const ctx: ToolContext = {
     // After the turn has read text that tried to give orders, every card says
     // so — the operator is the one reader the stranger cannot rewrite.
-    requestApproval: (summary, detail) => {
+    requestApproval: (summary, detail, opts) => {
       const card = cardAfterInjection(summary, detail);
-      return events.requestApproval(card.summary, card.detail);
+      return events.requestApproval(card.summary, card.detail, opts);
     },
     emit: events.emit,
     tainted: () => conversationTainted(),

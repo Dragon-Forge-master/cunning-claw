@@ -564,6 +564,9 @@ export function createPocket(deps: PocketDeps) {
     // it is never pushed, listed or answerable on a phone, and a practice
     // card buzzing a pocket would teach the reflex the course exists to undo.
     if (data?.practice === true) return;
+    // A card with a picture is answered on the HUD, where the picture is
+    // shown (CardPicture in src/approvals.ts); the phone would show its text alone.
+    if (data?.hudOnly === true) return;
     if (event === "approval_request" && data?.id) {
       pending.set(String(data.id), { id: String(data.id), summary: String(data.summary ?? ""), detail: String(data.detail ?? "") });
       void pushAll(pending.size).catch(() => {});
