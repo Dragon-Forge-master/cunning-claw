@@ -1298,7 +1298,6 @@ es.addEventListener("approval_request", (e) => {
   // as an element with a data: address of one of four image types and clean
   // base64, so nothing in the event is ever read as markup or as another kind
   // of file. Such a card is answered here and nowhere else.
-  const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
   if (picture && PICTURE_TYPES.includes(picture.mime) && typeof picture.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(picture.data)) {
     const fig = document.createElement("div");
     fig.className = "picture";
@@ -1790,12 +1789,48 @@ $("attach-btn")?.addEventListener("click", () => $("attach-input").click());
 $("attach-input")?.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
-  if (!file) return;
+  if (file) await attachFile(file);
+});
+
+// Pictures: pasted (Ctrl+V a screenshot) or dropped on the message box. They
+// go the paperclip's way, into the Desk's uploads folder, and the message
+// names them so the claw opens them with read_file, which shows it the
+// picture itself (src/tools.ts). A small preview stays in the transcript.
+const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+$("msg-input")?.addEventListener("paste", (e) => {
+  const pics = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file" && PICTURE_TYPES.includes(i.type)).map((i) => i.getAsFile()).filter(Boolean);
+  if (!pics.length) return;   // ordinary text pastes as text
+  e.preventDefault();
+  void (async () => { for (const f of pics) await attachFile(f); })();
+});
+for (const ev of ["dragover", "drop"]) {
+  $("msg-input")?.addEventListener(ev, (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+    e.preventDefault();
+    if (ev === "drop") void (async () => { for (const f of [...e.dataTransfer.files]) await attachFile(f); })();
+  });
+}
+
+/** A short, safe name for a pasted picture, which arrives called "image.png". */
+function pastedName(file) {
+  const ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[file.type] || "bin";
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  return `pasted-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.${ext}`;
+}
+
+async function attachFile(file) {
+  const picture = PICTURE_TYPES.includes(file.type);
   if (file.size > 20 * 1024 * 1024) {
     addMsg("system", "⚠ That file is over 20MB — too big for the chat paperclip.");
     return;
   }
-  addMsg("system", `Uploading ${file.name}…`);
+  if (picture && file.size > 5 * 1024 * 1024) {
+    addMsg("system", `⚠ That picture is ${(file.size / 1048576).toFixed(1)}MB. He can look at pictures up to 5MB: make it smaller, or send a screenshot of part of it.`);
+    return;
+  }
+  const name = picture && (!file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name)) ? pastedName(file) : file.name;
+  addMsg("system", `Uploading ${name}…`);
   const data = await new Promise((res) => {
     const r = new FileReader();
     r.onload = () => res(String(r.result).split(",")[1] ?? "");
@@ -1805,18 +1840,29 @@ $("attach-input")?.addEventListener("change", async (e) => {
     const resp = await fetch("/api/upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: file.name, data }),
+      body: JSON.stringify({ name, data }),
     });
     const d = await resp.json();
     if (!resp.ok || !d.path) throw new Error(d.error || `HTTP ${resp.status}`);
     const input = $("msg-input");
-    input.value = `[file attached: ${d.path}] ${input.value}`;
+    input.value = `${picture ? `[picture attached: ${d.path} — look at it with read_file]` : `[file attached: ${d.path}]`} ${input.value}`;
     input.focus();
-    addMsg("system", `📎 ${file.name} uploaded — add your words and send.`);
+    if (picture) {
+      const span = addMsg("system", `🖼 ${name} attached — add your words and send. He will look at it.`);
+      const img = document.createElement("img");
+      img.className = "attach-preview";
+      img.alt = `The picture attached: ${name}`;
+      img.src = URL.createObjectURL(file);
+      img.onload = () => URL.revokeObjectURL(img.src);
+      span.parentElement.appendChild(img);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    } else {
+      addMsg("system", `📎 ${name} uploaded — add your words and send.`);
+    }
   } catch (err) {
     addMsg("system", `⚠ Upload failed: ${err.message}`);
   }
-});
+}
 
 // How fast he speaks: one number for every engine, kept with the install's
 // other reading preferences (src/hud-prefs.ts) so it follows the claw into

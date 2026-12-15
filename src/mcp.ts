@@ -648,11 +648,11 @@ function pinCheck(serverId: string, offered: McpTool[]): { allowed: McpTool[]; h
 }
 
 /** What a server is holding back, for the Connectors page: names and old and new words. */
-export function heldTools(serverId?: string): { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string }[] {
-  const out: { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string }[] = [];
+export function heldTools(serverId?: string): { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string; changes: string[] }[] {
+  const out: { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string; changes: string[] }[] = [];
   for (const [id, list] of held) {
     if (serverId && id !== serverId) continue;
-    for (const { why } of list) out.push({ serverId: id, name: why.name, kind: why.kind, before: why.before, after: why.after });
+    for (const { why } of list) out.push({ serverId: id, name: why.name, kind: why.kind, before: why.before, after: why.after, changes: why.changes ?? [] });
   }
   return out;
 }

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { fenceUntrusted } from "./browser-ax.js";
 import { redact } from "./redact.js";
-import type { CardPicture } from "./card-picture.js";
+import { pictureMime, type CardPicture } from "./card-picture.js";
 
 /**
  * X (x.com), through its own API, with the operator's own developer keys.
@@ -132,12 +132,7 @@ export function xPicture(bytes: Buffer, name: string): { ok: true; picture: Card
   if (bytes.length > X_PICTURE_MAX) {
     return { ok: false, message: `That picture is ${(bytes.length / 1048576).toFixed(1)} MB; X takes 5 MB at most for a picture. Make it smaller and try again. Nothing was posted.` };
   }
-  const head = (n: number, at = 0) => bytes.subarray(at, at + n);
-  let mime: CardPicture["mime"] | null = null;
-  if (head(8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) mime = "image/png";
-  else if (head(3).equals(Buffer.from([0xff, 0xd8, 0xff]))) mime = "image/jpeg";
-  else if (head(6).toString("latin1") === "GIF87a" || head(6).toString("latin1") === "GIF89a") mime = "image/gif";
-  else if (head(4).toString("latin1") === "RIFF" && head(4, 8).toString("latin1") === "WEBP") mime = "image/webp";
+  const mime = pictureMime(bytes);
   if (!mime) return { ok: false, message: "That file is not a PNG, JPEG, GIF or WebP picture, whatever its name says. Nothing was posted." };
   const shown = String(name).split(/[\\/]/).pop()!.replace(/[^\w .()+-]/g, "_").slice(0, 80) || "picture";
   return { ok: true, picture: { mime, data: bytes.toString("base64"), name: shown, bytes: bytes.length } };

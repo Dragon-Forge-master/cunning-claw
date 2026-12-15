@@ -20,3 +20,16 @@ export interface CardPicture {
   /** What to call it on the card: the file's name, never a full path. */
   name: string;
 }
+
+/**
+ * Which of the four picture types these bytes are, by their signature, or null.
+ * The name of a file says nothing: a "photo.png" can be a PDF or a key file.
+ */
+export function pictureMime(bytes: Buffer): CardPicture["mime"] | null {
+  const head = (n: number, at = 0) => bytes.subarray(at, at + n);
+  if (head(8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (head(3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+  if (head(6).toString("latin1") === "GIF87a" || head(6).toString("latin1") === "GIF89a") return "image/gif";
+  if (head(4).toString("latin1") === "RIFF" && head(4, 8).toString("latin1") === "WEBP") return "image/webp";
+  return null;
+}

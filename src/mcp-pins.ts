@@ -27,6 +27,13 @@ export interface PinnedTool {
   hash: string;
   /** What the model was shown, kept so the operator can see what changed. */
   description: string;
+  /**
+   * The settings the model fills in (the input schema), kept for the same
+   * reason. Pins made before it was kept have none: a change to the settings
+   * alone could then be held but not shown, and the Connectors page showed
+   * the same wording twice as "Was" and "Now", which explained nothing.
+   */
+  schema?: unknown;
 }
 
 export interface PinFile {
@@ -47,6 +54,10 @@ export interface HeldTool {
   before?: string;
   after: string;
   hash: string;
+  /** The settings as offered now, pinned with the wording if accepted. */
+  schema?: unknown;
+  /** What changed, in words for the operator; empty for a new tool. */
+  changes?: string[];
 }
 
 /** JSON with object keys sorted, so the same schema always hashes the same. */
@@ -81,7 +92,7 @@ export function checkTools(pins: PinFile, serverId: string, offered: OfferedTool
   const known = pins.servers[serverId];
   if (!known) {
     const tools: Record<string, PinnedTool> = {};
-    for (const t of offered) tools[t.name] = { hash: fingerprint(t), description: t.description };
+    for (const t of offered) tools[t.name] = { hash: fingerprint(t), description: t.description, schema: t.inputSchema };
     return {
       firstSight: true,
       allowed: offered.map((t) => t.name),
@@ -95,15 +106,56 @@ export function checkTools(pins: PinFile, serverId: string, offered: OfferedTool
     const hash = fingerprint(t);
     const pin = known.tools[t.name];
     if (pin && pin.hash === hash) allowed.push(t.name);
-    else held.push({ name: t.name, kind: pin ? "changed" : "new", before: pin?.description, after: t.description, hash });
+    else held.push({ name: t.name, kind: pin ? "changed" : "new", before: pin?.description, after: t.description, hash, schema: t.inputSchema, changes: pin ? describeChange(pin, t) : [] });
   }
   return { firstSight: false, allowed, held, pins };
+}
+
+/** The settings a schema names, by their names. */
+function settingsOf(schema: unknown): Record<string, unknown> {
+  const p = (schema as { properties?: unknown } | null)?.properties;
+  return p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
+}
+
+/**
+ * What changed in a held tool, in words for the Connectors page: where the
+ * wording first differs, and which settings are new, gone or different.
+ * Server-written text, shown there as text only.
+ */
+export function describeChange(pin: PinnedTool, now: OfferedTool): string[] {
+  const out: string[] = [];
+  const a = pin.description;
+  const b = now.description;
+  if (a !== b) {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    const from = Math.max(0, i - 40);
+    const cut = (t: string) => `${from ? "…" : ""}${t.slice(from, i + 160)}${t.length > i + 160 ? "…" : ""}`;
+    out.push(`The wording changes at character ${i + 1}. Was: "${cut(a)}" Now: "${cut(b)}"`);
+  } else {
+    out.push("The wording is word for word the same.");
+  }
+  if (pin.schema === undefined) {
+    if (a === b) out.push("So what changed is the settings the claw fills in for this tool. The earlier settings were not kept, so the difference cannot be shown this time; once you accept, it will be for any later change.");
+    return out;
+  }
+  if (canonical(pin.schema) === canonical(now.inputSchema)) return out;
+  const old = settingsOf(pin.schema);
+  const cur = settingsOf(now.inputSchema);
+  const added = Object.keys(cur).filter((k) => !(k in old));
+  const removed = Object.keys(old).filter((k) => !(k in cur));
+  const altered = Object.keys(cur).filter((k) => k in old && canonical(old[k]) !== canonical(cur[k]));
+  if (added.length) out.push(`New settings: ${added.join(", ")}.`);
+  if (removed.length) out.push(`Settings taken away: ${removed.join(", ")}.`);
+  if (altered.length) out.push(`Settings whose description or type changed: ${altered.join(", ")}.`);
+  if (!added.length && !removed.length && !altered.length) out.push("Which settings must be filled in has changed.");
+  return out;
 }
 
 /** The operator accepted these: pin them as they now stand. */
 export function acceptTools(pins: PinFile, serverId: string, accepted: HeldTool[]): PinFile {
   const tools = { ...(pins.servers[serverId]?.tools ?? {}) };
-  for (const h of accepted) tools[h.name] = { hash: h.hash, description: h.after };
+  for (const h of accepted) tools[h.name] = { hash: h.hash, description: h.after, schema: h.schema };
   return { ...pins, servers: { ...pins.servers, [serverId]: { tools } } };
 }
 

@@ -283,13 +283,20 @@
         nm.textContent = `${h.name} — ${h.kind === "new" ? "new tool" : "changed"}`;
         item.appendChild(nm);
         if (h.kind === "changed") {
-          const was = document.createElement("p");
-          was.textContent = "Was: " + (h.before || "(no description)");
-          item.appendChild(was);
+          // What changed, said plainly (mcp-pins.ts describeChange): the
+          // whole old and new wording, side by side, hid a change in the
+          // settings and showed the same paragraph twice.
+          for (const line of (h.changes || [])) {
+            const p = document.createElement("p");
+            p.className = "mcp-held-change";
+            p.textContent = line;
+            item.appendChild(p);
+          }
+        } else {
+          const now = document.createElement("p");
+          now.textContent = "It says: " + (h.after || "(no description)");
+          item.appendChild(now);
         }
-        const now = document.createElement("p");
-        now.textContent = "Now: " + (h.after || "(no description)");
-        item.appendChild(now);
         box.appendChild(item);
       }
       return box;
