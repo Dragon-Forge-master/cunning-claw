@@ -150,7 +150,7 @@ async function xPanel(list) {
     ? "He can post to X as this account (a card every time) and read its mentions. Disconnect forgets the sign-in on this machine and asks X to cancel it."
     : st.clientId
       ? "Press Connect X, approve on X in the tab that opens, and come back here. You can cancel it any time with Disconnect, or on X under Settings, Connected apps."
-      : "Put the X Client ID above first and relight the claw; then this button works.";
+      : "Put the X Client ID above first and press SAVE; then this button appears.";
   const addrLabel = document.createElement("div"); addrLabel.className = "hint";
   addrLabel.textContent = "The callback address to add to your app on developer.x.com (User authentication settings, Callback URI), exactly as shown:";
   const addr = document.createElement("div"); addr.className = "addr";

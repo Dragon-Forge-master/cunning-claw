@@ -346,7 +346,7 @@ through X's API: **post one status** you have read, and **read the mentions** of
    write**, and add the callback address the Keys page shows under *Connect X*
    (`http://127.0.0.1:3900/x/callback` on the usual port).
 2. Copy the app's **Client ID** from *Keys and tokens* into the Keys page (`X_CLIENT_ID`) and
-   restart him. Only an app set up as a Web App, Automated App or bot also has a Client
+   press Save; no restart is needed. Only an app set up as a Web App, Automated App or bot also has a Client
    Secret (`X_CLIENT_SECRET`).
 3. Press **Connect X** on the Keys page and approve on X. He is connected; **Disconnect** on the
    same page forgets the sign-in and asks X to cancel it.

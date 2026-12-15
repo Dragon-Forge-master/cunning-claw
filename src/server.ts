@@ -2,7 +2,7 @@ import path from "node:path";
 import express from "express";
 import { addressed, config, CONFIG_FILE, DATA_DIR, ROOT } from "./config.js";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
-import { freeWriteZone, setPracticeSimulator, systemStatusText, toolDefinitions } from "./tools.js";
+import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions } from "./tools.js";
 import { createApprovals } from "./approvals.js";
 import { createLearn } from "./learn.js";
 import { clearInjectionAlarm } from "./injection.js";
@@ -202,6 +202,7 @@ app.get(X_CALLBACK_PATH, async (req, res) => {
   );
   if (out.ok) {
     forgetXAccount();
+    syncXTool();
     broadcast("notice", { message: out.message });
   }
   const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -588,6 +589,8 @@ app.get("/api/keys", (_req, res) => {
 app.post("/api/keys", (req, res) => {
   const out = setKey(String(req.body?.name ?? ""), String(req.body?.value ?? ""));
   if (!out.ok) return res.status(400).json(out);
+  // An X key changes whether the X tool is on offer, now, not at the next restart.
+  syncXTool();
   broadcast("notice", { message: out.message });
   res.json(out);
 });
@@ -600,7 +603,7 @@ app.get("/api/x/connection", (_req, res) => {
 
 app.post("/api/x/connect", (_req, res) => {
   const client = xClient(process.env);
-  if (!client) return res.status(400).json({ ok: false, message: "Put the X Client ID on this page first, then restart the claw." });
+  if (!client) return res.status(400).json({ ok: false, message: "Put the X Client ID on this page first and press SAVE." });
   const { url } = startXConnect(client, xRedirectUri(config.server.port), {});
   res.json({ ok: true, url });
 });
@@ -608,6 +611,7 @@ app.post("/api/x/connect", (_req, res) => {
 app.post("/api/x/disconnect", async (_req, res) => {
   const out = await disconnectX(xClient(process.env), { fetch, dir: DATA_DIR });
   forgetXAccount();
+  syncXTool();
   broadcast("notice", { message: out.message });
   res.json(out);
 });
@@ -615,6 +619,8 @@ app.post("/api/x/disconnect", async (_req, res) => {
 app.delete("/api/keys/:name", (req, res) => {
   const out = deleteKey(String(req.params.name ?? ""));
   if (!out.ok) return res.status(400).json(out);
+  // An X key changes whether the X tool is on offer, now, not at the next restart.
+  syncXTool();
   broadcast("notice", { message: out.message });
   res.json(out);
 });

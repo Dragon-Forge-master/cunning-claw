@@ -1558,11 +1558,9 @@ export const toolDefinitions: Anthropic.Tool[] = [
 /**
  * X is opt-in, so its schema is too: a claw with no X keys does not carry the
  * tool on every turn (the roster is on a budget, tool-diet.ts), and a model
- * cannot be talked into a tool it was never shown. The keys are read once,
- * here at import (config.ts has loaded .env by now), which is why setting X
- * up needs the claw restarted. Any one of three counts as X being set up: the
- * four old keys, an X Client ID (Connect X on the Keys page does the rest
- * without a second restart), or a sign-in already on record.
+ * cannot be talked into a tool it was never shown. Any one of three counts
+ * as X being set up: the four old keys, an X Client ID, or a sign-in already
+ * on record. syncXTool, below, keeps the roster in step with them.
  */
 export const X_ACCOUNT_TOOL: Anthropic.Tool = {
   name: "x_account",
@@ -1584,7 +1582,24 @@ export const X_ACCOUNT_TOOL: Anthropic.Tool = {
 export function xSetUp(env: NodeJS.ProcessEnv, dataDir: string): boolean {
   return "keys" in xKeys(env) || Boolean(xClient(env)) || Boolean(readXToken(dataDir));
 }
-if (xAllowed(config.x) && xSetUp(process.env, DATA_DIR)) toolDefinitions.push(X_ACCOUNT_TOOL);
+/**
+ * Offer the X tool exactly when X is set up, as of now. Run at import, and
+ * again whenever the Keys page saves or removes an X key, Connect X lands, or
+ * Disconnect runs (server.ts). It used to run at import only: the Keys page
+ * puts a saved key into the environment at once, so the operator could save
+ * the Client ID and press Connect X without a restart — and the claw, still on
+ * its start-up roster, had no X tool and reached for the browser instead,
+ * telling him to sign in to X there. Found on the operator's own machine on
+ * the first real connection. Returns whether the tool is now on offer.
+ */
+export function syncXTool(env: NodeJS.ProcessEnv = process.env, dataDir: string = DATA_DIR, allowed: boolean = xAllowed(config.x)): boolean {
+  const want = allowed && xSetUp(env, dataDir);
+  const at = toolDefinitions.indexOf(X_ACCOUNT_TOOL);
+  if (want && at < 0) toolDefinitions.push(X_ACCOUNT_TOOL);
+  if (!want && at >= 0) toolDefinitions.splice(at, 1);
+  return want;
+}
+syncXTool();
 
 /** What x.ts needs from this process: the switch, the keys, the network and the sign-in. */
 export function xDeps(): XDeps {

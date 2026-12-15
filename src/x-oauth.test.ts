@@ -231,3 +231,22 @@ test("x-oauth: the sign-in file is one of the claw's secrets: read_file refuses 
   fs.writeFileSync(xTokenPath(empty), JSON.stringify({ client_id: "id", access_token: "a", expires_at: 0 }));
   assert.equal(xSetUp({}, empty), true, "a sign-in on record counts even before the Client ID is read");
 });
+
+test("x-oauth: the X tool is offered the moment X is set up, and withdrawn when it is not, with no restart", async () => {
+  // Found on the operator's machine: the Client ID was saved and Connect X
+  // pressed without a restart, and the claw, still on its start-up roster,
+  // had no X tool and sent him to sign in to X in its browser instead.
+  const { syncXTool, toolDefinitions } = await import("./tools.js");
+  const has = () => toolDefinitions.some((t) => t.name === "x_account");
+  const empty = tmp();
+  assert.equal(syncXTool({}, empty, true), false);
+  assert.equal(has(), false, "nothing set up: no tool");
+  assert.equal(syncXTool({ X_CLIENT_ID: "id" }, empty, true), true);
+  assert.equal(has(), true, "a Client ID saved: the tool, at once");
+  syncXTool({ X_CLIENT_ID: "id" }, empty, true);
+  assert.equal(toolDefinitions.filter((t) => t.name === "x_account").length, 1, "offered once, however often it is synced");
+  assert.equal(syncXTool({ X_CLIENT_ID: "id" }, empty, false), false, "config forcing X off wins");
+  assert.equal(has(), false);
+  syncXTool({}, empty, true);
+  assert.equal(has(), false, "Client ID removed, no sign-in: withdrawn");
+});

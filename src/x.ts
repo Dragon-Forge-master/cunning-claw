@@ -159,8 +159,8 @@ export function xStatus(deps: Pick<XDeps, "enabled" | "env" | "bearer" | "hasCli
       return "X is not connected yet. The operator opens the Keys page and presses Connect X, then approves on X. Until then nothing can be posted or read.";
     }
     return k.missing.length === X_KEY_NAMES.length
-      ? "X is not set up. To turn it on, the operator puts the X app's Client ID on the Keys page, restarts the claw, and presses Connect X there. Until then nothing can be posted or read."
-      : `X is not finished setting up: ${k.missing.join(", ")} ${k.missing.length === 1 ? "is" : "are"} not set on the Keys page. All four are needed, then a restart. (An app made since X switched those keys off uses Connect X on the Keys page instead.)`;
+      ? "X is not set up. To turn it on, the operator puts the X app's Client ID on the Keys page and presses Connect X there. Until then nothing can be posted or read."
+      : `X is not finished setting up: ${k.missing.join(", ")} ${k.missing.length === 1 ? "is" : "are"} not set on the Keys page. All four are needed. (An app made since X switched those keys off uses Connect X on the Keys page instead.)`;
   }
   return null;
 }
