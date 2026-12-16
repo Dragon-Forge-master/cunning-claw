@@ -121,6 +121,7 @@ async function load() {
     list.appendChild(box);
   }
   await xPanel(list);
+  await pttPanel(list);
   const wanted = location.hash && document.getElementById(location.hash.slice(1));
   if (wanted && !load.jumped) {
     load.jumped = true;
@@ -201,6 +202,51 @@ async function xPanel(list) {
   }
   const anchor = document.getElementById("X_CLIENT_SECRET");
   if (anchor) anchor.after(box); else list.appendChild(box);
+}
+// Push-to-talk from anywhere (src/ptt.ts): the line to give the desktop's
+// keyboard shortcut, and the steps, built from elements and text only.
+async function pttPanel(list) {
+  let st;
+  try { st = await (await fetch("/api/ptt")).json(); } catch { return; }
+  const box = document.createElement("div");
+  box.className = "key xconnect";
+  box.id = "push-to-talk";
+  const top = document.createElement("div"); top.className = "top";
+  const h = document.createElement("h2"); h.textContent = "Push-to-talk hotkey";
+  const badge = document.createElement("span");
+  const ready = st.recorder && st.ears === "whisper";
+  badge.className = "status " + (ready ? "set" : "unset");
+  badge.textContent = ready ? "READY" : "NOT READY";
+  top.append(h, badge);
+  const hint = document.createElement("div"); hint.className = "hint";
+  hint.textContent = "Talk to him from any window: press your hotkey, speak, press it again. He hears you on this machine " +
+    "(nothing goes to Google), answers in your chat and out loud, and stops listening by himself after a minute.";
+  const lines = [];
+  if (!st.recorder) lines.push("First: no recorder found. In a terminal: sudo apt install pipewire-bin");
+  if (st.ears !== "whisper") lines.push("First: his own ears (whisper) are not set up. Run npm run doctor in a terminal; it says how.");
+  lines.push("1. Open Ubuntu's Settings, then Keyboard, then View and Customise Shortcuts, then Custom Shortcuts, then +.");
+  lines.push("2. Name: Talk to Cunning Claw. Command: the line below (press COPY, then paste).");
+  lines.push("3. Shortcut: press the keys you want, for example Super+Space or Ctrl+Alt+Space. Add.");
+  const steps = document.createElement("div"); steps.className = "hint";
+  for (const l of lines) { const d = document.createElement("div"); d.textContent = l; steps.append(d); }
+  const addr = document.createElement("div"); addr.className = "addr";
+  const code = document.createElement("code"); code.textContent = st.command;
+  const copy = document.createElement("button"); copy.textContent = "COPY";
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(st.command); copy.textContent = "COPIED"; } catch { copy.textContent = "SELECT IT"; }
+  });
+  addr.append(code, copy);
+  const entry = document.createElement("div"); entry.className = "entry";
+  const tryIt = document.createElement("button"); tryIt.className = "save"; tryIt.textContent = "TRY IT NOW";
+  const msg = document.createElement("div"); msg.className = "msg";
+  tryIt.addEventListener("click", async () => {
+    const out = await (await fetch("/api/ptt", { method: "POST" })).json();
+    msg.textContent = out.state === "recording" ? "Listening — say something, then press TRY IT NOW again." : (out.message || "");
+    msg.className = "msg " + (out.ok ? "ok" : "warn");
+  });
+  entry.append(tryIt);
+  box.append(top, hint, steps, addr, entry, msg);
+  list.prepend(box);
 }
 load();
 </script>

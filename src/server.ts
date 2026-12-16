@@ -1,6 +1,7 @@
 import path from "node:path";
 import express from "express";
-import { addressed, config, CONFIG_FILE, DATA_DIR, ROOT } from "./config.js";
+import { addressed, config, CONFIG_FILE, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
+import { spawn } from "node:child_process";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
 import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions } from "./tools.js";
 import { createApprovals } from "./approvals.js";
@@ -12,6 +13,9 @@ import { entryKey, parseSchedule, SCHEDULE_FILE } from "./schedule-format.js";
 import { isLocalEndpoint, pickBrain } from "./brain.js";
 import * as voice from "./voice.js";
 import * as ears from "./ears.js";
+import { createPtt, CUES, pttCommand, RECORDERS } from "./ptt.js";
+import { hasBin } from "./platform.js";
+import { privateTmp } from "./private-tmp.js";
 import { redact, redactDeep } from "./redact.js";
 import { banner } from "./banner.js";
 import { board } from "./board.js";
@@ -1085,6 +1089,55 @@ app.post("/api/listen", async (req, res) => {
     const status = err instanceof ears.EarsError ? err.status : 500;
     res.status(status).json({ error: String((err as Error)?.message ?? err) });
   }
+});
+
+// --- Push-to-talk from the desktop's own hotkey (src/ptt.ts) ----------------
+// Recorded here, not in the browser, so it works whatever window is in front.
+// Toggled with the claw's token by bin/ptt.mjs; the HUD hears what happens.
+const ptt = createPtt({
+  findRecorder: async () => {
+    for (const r of RECORDERS) if (await hasBin(r.bin)) return r;
+    return null;
+  },
+  dir: privateTmp("cunningclaw-ptt"),
+  hear: (wav) => ears.listen(wav),
+  send: (text) => {
+    broadcast("ptt_heard", { text });
+    const out = acceptChat(text);
+    if (out.status !== 200) broadcast("notice", { message: `Push-to-talk heard you, but the message was not taken: ${JSON.stringify(out.body).slice(0, 160)}` });
+  },
+  notify: (state, message) => {
+    broadcast("ptt", { state });
+    if (message) broadcast("notice", { message });
+  },
+  cue: (which) => {
+    // A short sound so the operator knows, eyes elsewhere, that it is listening.
+    void (async () => {
+      const file = CUES[which];
+      if (!fs.existsSync(file)) return;
+      for (const player of ["pw-play", "paplay"]) {
+        if (await hasBin(player)) {
+          spawn(player, [file], { stdio: "ignore" }).once("error", () => {});
+          return;
+        }
+      }
+    })();
+  },
+});
+
+app.get("/api/ptt", async (_req, res) => {
+  let recorder: string | null = null;
+  for (const r of RECORDERS) if (await hasBin(r.bin)) { recorder = r.bin; break; }
+  res.json({
+    state: ptt.state(),
+    recorder,
+    ears: ears.earsStatus(await ears.detectEars()).engine,
+    command: pttCommand(process.execPath, ROOT, HOME_ROOT, config.server.port),
+  });
+});
+
+app.post("/api/ptt", async (_req, res) => {
+  res.json(await ptt.toggle());
 });
 
 app.get("/api/voices", (_req, res) => {

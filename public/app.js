@@ -988,6 +988,19 @@ function sseData(e) {
 }
 
 let turnKind = "user";      // "heartbeat" turns must not talk over a reply
+// Push-to-talk from the desktop hotkey (src/ptt.ts): what it heard goes in
+// as the operator's message, so it is shown as one, marked as spoken.
+es.addEventListener("ptt", (e) => {
+  const { state } = sseData(e);
+  if (state === "recording") setState("LISTENING");
+  else if (state === "hearing") setState("HEARING");
+  else if (state === "idle" && (stateLabel.textContent === "LISTENING" || stateLabel.textContent === "HEARING")) setState("STANDBY");
+});
+es.addEventListener("ptt_heard", (e) => {
+  const { text } = sseData(e);
+  if (typeof text === "string" && text) addMsg("user", `🎙 ${text}`);
+});
+
 es.addEventListener("turn_start", (e) => {
   turnKind = sseData(e).kind === "heartbeat" ? "heartbeat" : "user";
   setState("THINKING");

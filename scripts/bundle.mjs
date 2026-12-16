@@ -95,7 +95,8 @@ export const APPIMAGE_TOOLS = {
 // ears, Piper's voice); a hint pointing at a file the bundle lacks is a lie.
 const TOP_FILES = ["claw.config.json", ".env.example", "package.json", "package-lock.json", "LICENSE", "README.md", "setup-ears.sh", "setup-voice.sh"];
 // learn/ is the Learn mode course: lessons and practice fixtures the server reads at boot.
-const TRACKED_DIRS = ["public", "workspace", "senses", "learn"];
+// bin/ holds ptt.mjs, the push-to-talk hotkey's command (src/ptt.ts), which the Keys page names.
+const TRACKED_DIRS = ["public", "workspace", "senses", "learn", "bin"];
 const ICONS = path.join(ROOT, "packaging", "icons");
 
 function run(cmd, args, opts = {}) {

@@ -336,6 +336,20 @@ redacted, has paths, the hostname, LAN and email addresses taken out, and is cut
 short. For a private line, run your own ntfy server (`ntfy.server` in
 `claw.config.json`) or use a protected topic with an access token in `NTFY_TOKEN`.
 
+### Push-to-talk from any window
+
+Press a hotkey anywhere on the desktop, speak, press it again: he records on this machine,
+hears you with his own whisper (nothing goes to Google), takes it as your message and answers
+in the chat and out loud. It works whatever window is in front, on X11 and Wayland, because the
+hotkey is your desktop's own keyboard shortcut and the recording happens in the claw, not the
+browser. He stops listening by himself after a minute, and a sound marks the start and the end.
+
+Set it up on the Keys page (**Push-to-talk hotkey**): it shows the exact command to give
+Ubuntu's Settings, Keyboard, Custom Shortcuts, with a COPY button and a TRY IT NOW button. It
+needs a recorder (`pw-record`, from `pipewire-bin`, or `arecord`) and local ears
+(`setup-ears.sh`). The command uses the claw's own token from `.env`, which the sandbox hides, so
+the claw cannot switch its own microphone on.
+
 ### Trusted mode
 
 **TRUSTED** on the HUD's button row is a standing "stop asking me about ordinary work". With it
