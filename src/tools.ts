@@ -18,7 +18,8 @@ import { homeAssistantTool } from "./home.js";
 import * as mcp from "./mcp.js";
 import { gateUnloadedCall, keepLoaded, loadToolsResult } from "./tool-diet.js";
 import * as tax from "./tax.js";
-import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, isShellWindow, opensALauncher, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive } from "./consequence.js";
+import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, isShellWindow, opensALauncher, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive, trustedActive } from "./consequence.js";
+import { trustedPath } from "./trusted.js";
 import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
@@ -2006,6 +2007,11 @@ async function runCommand(input: { command: string; cwd?: string; unsandboxed?: 
   } else if (box.kind === "host" && box.askFirst) {
     const ok = await ctx.requestApproval("Run shell command OUTSIDE the sandbox", input.command + boxNote);
     if (!ok) return "The user declined to run this outside the sandbox. Nothing ran.";
+  } else if (verdict === "approve" && box.kind === "sandboxed" && trustedActive()) {
+    // Trusted mode (src/trusted.ts): an ordinary command, inside the box, runs
+    // without a card. Not one that leaves the box, not synthetic input (both
+    // above), not where there is no sandbox. Shown, not hidden.
+    ctx.emit("trusted_step", { tool: "run_command", detail: input.command });
   } else if (verdict === "approve") {
     const ok = await gate(
       ctx,
@@ -2296,7 +2302,8 @@ const ours = (p: string): string => landingPath(p);
 export function isPolicyFile(p: string): boolean {
   const abs = landingPath(p);
   // data/email.json: which account the claw reads and sends as (mail-provider.ts).
-  return [CONFIG_FILE, emailConfigPath(), ...[ROOT, HOME_ROOT].flatMap((r) => [path.join(r, "claw.config.json"), path.join(r, ".env")])]
+  // data/trusted-mode.json: the switch the claw must never flip for itself (trusted.ts).
+  return [CONFIG_FILE, emailConfigPath(), trustedPath(DATA_DIR), ...[ROOT, HOME_ROOT].flatMap((r) => [path.join(r, "claw.config.json"), path.join(r, ".env")])]
     .some((f) => abs === ours(f));
 }
 

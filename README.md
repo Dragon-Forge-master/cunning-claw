@@ -336,6 +336,20 @@ redacted, has paths, the hostname, LAN and email addresses taken out, and is cut
 short. For a private line, run your own ntfy server (`ntfy.server` in
 `claw.config.json`) or use a protected topic with an access token in `NTFY_TOKEN`.
 
+### Trusted mode
+
+**TRUSTED** on the HUD's button row is a standing "stop asking me about ordinary work". With it
+on, browsing, clicking and typing outside messengers, writing files in his own folders, and
+shell commands **inside the sandbox** run without a card, and each one is listed in the
+transcript as it runs. It is "Allow for this task" that lasts until you switch it off.
+
+It does not cover what that never covers: sending, posting, paying, deleting, typing into a
+messenger or a shell window, the camera, a command outside the sandbox, a connector's writes,
+or the claw's own settings and identity files. Those ask every time, and the floor of refused
+commands is unchanged. It pauses by itself while the injection alarm is up, and **STOP** or the
+button turns it off. Only the HUD can switch it; the choice is kept in `data/trusted-mode.json`
+across restarts. Where there is no sandbox (Windows), shell commands still ask.
+
 ### X (x.com)
 
 Optional, and off until you connect it. With your own X developer app he can do two things

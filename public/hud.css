@@ -801,3 +801,6 @@ button.ver:focus-visible, .update-panel :focus-visible, .update-ask :focus-visib
 
 /* A picture pasted or dropped into the message box, shown where it was attached. */
 .msg .attach-preview { display: block; max-width: 240px; max-height: 160px; margin-top: 6px; border: 1px solid var(--cyan-dim, #1d6b78); }
+
+/* Trusted mode on: the switch shows it in amber, so it is never on unnoticed. */
+.ctl.trusted-on { border-color: var(--amber); color: var(--amber); }

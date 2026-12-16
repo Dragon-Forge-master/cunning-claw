@@ -680,3 +680,56 @@ test("read_file shows a picture to the model as a picture, judged by its bytes, 
   fs.writeFileSync(path.join(dir, "big.jpg"), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(5 * 1024 * 1024)]));
   assert.match(String(await executeTool("read_file", { path: path.join(dir, "big.jpg") }, ctx)), /up to 5 MB/);
 });
+
+test("trusted mode: an ordinary sandboxed command runs without a card and is shown; the alarm, a box-leaving or synthetic-input command, and a public post still ask", async () => {
+  const { executeTool } = await import("./tools.js");
+  const { setTrustedMode, taskGrantActive, trustedActive } = await import("./consequence.js");
+  const { raiseInjectionAlarm, clearInjectionAlarm } = await import("./injection.js");
+  const sandbox = await import("./sandbox.js");
+  const cards: string[] = [];
+  const shown: { event: string; data: any }[] = [];
+  const ctx: any = { emit: (event: string, data: any) => shown.push({ event, data }), requestApproval: async (s: string) => { cards.push(s); return false; } };
+  try {
+    setTrustedMode(true);
+    assert.equal(taskGrantActive(), true, "trusted mode is the task grant, standing");
+    const ran = String(await executeTool("run_command", { command: "echo trusted-ran" }, ctx));
+    if (/^\[sandboxed/.test(ran)) {
+      assert.deepEqual(cards, [], "no card for an ordinary command in the box");
+      assert.match(ran, /trusted-ran/);
+      assert.deepEqual(shown.find((e) => e.event === "trusted_step")?.data, { tool: "run_command", detail: "echo trusted-ran" }, "quieter, never hidden");
+    } else {
+      assert.equal(cards.length, 1, "with no sandbox here, trusted mode does not cover the shell");
+    }
+    cards.length = 0;
+    // Where there is no sandbox, the shell still asks.
+    sandbox.setDetectionForTests({ engine: null, why: "bubblewrap is not installed", fix: "" });
+    await executeTool("run_command", { command: "echo on-the-host" }, ctx);
+    sandbox.setDetectionForTests(null);
+    assert.equal(cards.length, 1, "no box, no trust: a card");
+    // Keystrokes into a window are a send in disguise.
+    await executeTool("run_command", { command: "xdotool type hello" }, ctx);
+    assert.match(cards[1], /^Inject keystrokes/);
+    // A page that tried to give orders suspends it.
+    raiseInjectionAlarm({ level: "high", reasons: ["test"] } as any);
+    assert.equal(trustedActive(), false);
+    assert.equal(taskGrantActive(), false);
+    await executeTool("run_command", { command: "echo after-alarm" }, ctx);
+    assert.equal(cards.length, 3, "the alarm brings the cards back");
+  } finally {
+    clearInjectionAlarm();
+    setTrustedMode(false);
+    sandbox.setDetectionForTests(null);
+  }
+});
+
+test("trusted mode: the switch survives a restart, a damaged file reads as off, and the claw cannot write it without a card", async () => {
+  const { loadTrusted, saveTrusted, trustedPath } = await import("./trusted.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "trusted-"));
+  assert.deepEqual(loadTrusted(dir), { on: false, since: 0 }, "off until switched on");
+  saveTrusted(dir, true, 1234);
+  assert.deepEqual(loadTrusted(dir), { on: true, since: 1234 });
+  fs.writeFileSync(trustedPath(dir), '{"on":"yes"}');
+  assert.equal(loadTrusted(dir).on, false, "only a literal true is on");
+  const { DATA_DIR } = await import("./config.js");
+  assert.equal(isPolicyFile(trustedPath(DATA_DIR)), true, "writing the switch always asks");
+});

@@ -15,7 +15,8 @@ import * as ears from "./ears.js";
 import { redact, redactDeep } from "./redact.js";
 import { banner } from "./banner.js";
 import { board } from "./board.js";
-import { clearJobGrant, grantForTask } from "./consequence.js";
+import { clearJobGrant, grantForTask, setTrustedMode, trustedModeOn } from "./consequence.js";
+import { loadTrusted, saveTrusted } from "./trusted.js";
 import * as workorder from "./workorder.js";
 import { ensureToken, currentToken, requireAuth, admitToHud, hudLink, runningHudLink } from "./auth.js";
 import { loadPrefs, savePrefs } from "./hud-prefs.js";
@@ -489,9 +490,33 @@ app.post("/api/learn/record", async (_req, res) => {
   }
 });
 
+// Trusted mode (src/trusted.ts): the operator's standing switch, read once
+// at start so a restart keeps their choice, and changed here and nowhere else.
+setTrustedMode(loadTrusted(DATA_DIR).on);
+
+app.get("/api/trusted", (_req, res) => {
+  res.json({ on: trustedModeOn(), since: loadTrusted(DATA_DIR).since });
+});
+
+app.post("/api/trusted", (req, res) => {
+  const on = req.body?.on === true;
+  const state = saveTrusted(DATA_DIR, on);
+  setTrustedMode(on);
+  broadcast("trusted", state);
+  broadcast("notice", { message: on
+    ? "Trusted mode on: ordinary work runs without a card. Sends, posts, payments, deletions and anything outside the sandbox still ask."
+    : "Trusted mode off: he asks before each step again." });
+  res.json(state);
+});
+
 app.post("/api/cancel", (_req, res) => {
   const { forMs } = turnInFlight();
   const stopped = cancelTurn("operator asked to stop");
+  // STOP is the emergency brake: trusted mode goes off with it.
+  if (trustedModeOn()) {
+    setTrustedMode(false);
+    broadcast("trusted", saveTrusted(DATA_DIR, false));
+  }
   // STOP ends the job, not only the turn: a running plan and its hands-free
   // grant go with it, so the next turn asks card by card again.
   const planEnded = workorder.cancel();

@@ -8,7 +8,7 @@ import { memorySnapshot } from "./memory.js";
 import { executeTool, setPracticeSimulator, toolDefinitions, type ToolContext } from "./tools.js";
 import { enforceGuard, requiresTrustedBrain, isTrustedBrain, historyIsTainted, isUntrustedToolCall, suggestCheapBrain, suggestCapableBrain } from "./routing.js";
 import { containsSecret, redactDeep, isCleanBase64, isSecretReply } from "./redact.js";
-import { clearTaskGrant } from "./consequence.js";
+import { clearTaskGrant, trustedActive } from "./consequence.js";
 import { screenOutput, raiseInjectionAlarm, clearInjectionAlarm, cardAfterInjection } from "./injection.js";
 import { recentWindow } from "./history-view.js";
 import { stampUserMessage } from "./when.js";
@@ -248,7 +248,18 @@ export function buildStableSystem(spec: BrainSpec): string {
 function volatileSystem(spec: BrainSpec): string {
   const now = new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" });
   const roster = dietRoster ? `\n${dietRoster}` : "";
-  return `[This turn — time: ${now}; brain: ${describeBrain(spec)} (${spec.id}).${mcpRosterLine()}${boxRosterLine()}${learnLine()}${coherence.repeatedAcrossTurns()}${coherence.repeatedOffer(coherence.repliesByTurn(history))}]${roster}`;
+  return `[This turn — time: ${now}; brain: ${describeBrain(spec)} (${spec.id}).${mcpRosterLine()}${boxRosterLine()}${learnLine()}${trustedLine()}${coherence.repeatedAcrossTurns()}${coherence.repeatedOffer(coherence.repliesByTurn(history))}]${roster}`;
+}
+
+/**
+ * Trusted mode, as of now (src/trusted.ts): the operator switched it on and
+ * may switch it off at any moment, so it belongs in the volatile half. Fixed
+ * text, so the Ouroboros guard is not blinded.
+ */
+function trustedLine(): string {
+  return trustedActive()
+    ? " Trusted mode is ON: ordinary steps (browsing, files in your folders, sandboxed shell) run without a card, so get on with the job without asking permission in words; sends, posts, payments, deletions and anything outside the sandbox still raise a card."
+    : "";
 }
 
 /**

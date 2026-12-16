@@ -1082,6 +1082,40 @@ es.addEventListener("plan_ended", (e) => {
 
 // Each step as it is spent. This is the audit trail: the card is gone, the
 // record is not.
+// Trusted mode (src/trusted.ts): the switch, and every step it let through
+// without a card shown here, so quieter never means hidden.
+function paintTrusted(on) {
+  const b = $("trusted-btn");
+  if (!b) return;
+  b.textContent = on ? "TRUSTED: ON" : "TRUSTED: OFF";
+  b.classList.toggle("trusted-on", on === true);
+  b.dataset.on = on ? "1" : "";
+}
+fetch("/api/trusted").then((r) => (r.ok ? r.json() : null)).then((t) => { if (t) paintTrusted(t.on === true); }).catch(() => {});
+es.addEventListener("trusted", (e) => paintTrusted(sseData(e).on === true));
+$("trusted-btn")?.addEventListener("click", async () => {
+  const turningOn = !$("trusted-btn").dataset.on;
+  if (turningOn && !confirm(
+    "Trusted mode: he stops asking about ordinary work — browsing, clicking, typing outside messengers, " +
+    "writing files in his folders, and shell commands inside the sandbox.\n\n" +
+    "He still asks every time before sending, posting, paying, deleting, typing into a messenger, " +
+    "using the camera, or running anything outside the sandbox.\n\n" +
+    "It pauses by itself if something he reads tries to give him orders. STOP or this button turns it off.\n\nTurn it on?")) return;
+  try {
+    const r = await fetch("/api/trusted", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: turningOn }) });
+    if (r.ok) paintTrusted((await r.json()).on === true);
+  } catch { /* the notice and the event stream say what happened */ }
+});
+es.addEventListener("trusted_step", (e) => {
+  const { tool, detail } = sseData(e);
+  const div = document.createElement("div");
+  div.className = "guard-chip";
+  div.textContent = `\u2713 trusted \u00b7 ${tool}: ${String(detail ?? "").slice(0, 300)}`;
+  div.title = "Ran without a card because trusted mode is on.";
+  chatLog.appendChild(div);
+  chatLog.scrollTop = chatLog.scrollHeight;
+});
+
 es.addEventListener("plan_step", (e) => {
   const { plan, step, tool, match } = sseData(e);
   const div = document.createElement("div");

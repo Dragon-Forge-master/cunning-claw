@@ -178,7 +178,27 @@ export function opensALauncher(keys: string): boolean {
  * the grant, so in practice the rest of this turn asks, card by card.
  */
 export function taskGrantActive(): boolean {
-  return (taskGrant || jobGrantStatus() !== null) && !injectionAlarm();
+  return (taskGrant || trusted || jobGrantStatus() !== null) && !injectionAlarm();
+}
+
+/**
+ * Trusted mode (src/trusted.ts says what and why): the task grant, standing
+ * until the operator switches it off. Set only from the HUD at start-up and
+ * from POST /api/trusted.
+ */
+let trusted = false;
+
+export function setTrustedMode(on: boolean): void {
+  trusted = on === true;
+}
+
+export function trustedModeOn(): boolean {
+  return trusted;
+}
+
+/** Trusted mode as it applies right now: off while the injection alarm is up. */
+export function trustedActive(): boolean {
+  return trusted && !injectionAlarm();
 }
 
 export function needsApproval(
