@@ -591,11 +591,12 @@ header { flex-wrap: wrap; row-gap: 6px; }
   border-bottom: 1px solid var(--cyan-dim); padding-bottom: 10px; margin-bottom: 14px; }
 
 /* Chat paperclip — dresses like the mic button */
-#attach-btn {
+#attach-btn, #look-btn {
   background: transparent; border: 1px solid var(--cyan-dim); color: var(--cyan-dim);
   font-size: 14px; padding: 0 10px; cursor: pointer;
 }
-#attach-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+#attach-btn:hover, #look-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+#look-btn:disabled { opacity: 0.5; cursor: wait; }
 
 .sk-lessons { display: block; margin-top: 4px; font-size: 10px; letter-spacing: 1px; color: var(--amber); }
 

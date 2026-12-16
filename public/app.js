@@ -1906,6 +1906,34 @@ for (const ev of ["dragover", "drop"]) {
   });
 }
 
+// 📸: a picture of the whole screen for the message being typed. The server
+// takes it (src/screen-attach.ts), because a page cannot photograph the
+// desktop; it comes back with its bytes so the preview shows what he will see.
+$("look-btn")?.addEventListener("click", async () => {
+  const btn = $("look-btn");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const resp = await fetch("/api/look", { method: "POST" });
+    const d = await resp.json();
+    if (!d.ok) throw new Error(d.error || `HTTP ${resp.status}`);
+    const input = $("msg-input");
+    input.value = `[picture attached: ${d.path} — look at it with read_file] ${input.value}`;
+    input.focus();
+    const span = addMsg("system", "📸 Your screen is attached — add your words and send. He will look at it.");
+    const img = document.createElement("img");
+    img.className = "attach-preview";
+    img.alt = "The picture of your screen that is attached";
+    img.src = `data:image/png;base64,${d.data}`;
+    span.parentElement.appendChild(img);
+    chatLog.scrollTop = chatLog.scrollHeight;
+  } catch (err) {
+    addMsg("system", `⚠ ${err.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 /** A short, safe name for a pasted picture, which arrives called "image.png". */
 function pastedName(file) {
   const ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[file.type] || "bin";

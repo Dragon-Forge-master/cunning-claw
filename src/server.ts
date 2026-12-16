@@ -16,6 +16,7 @@ import * as ears from "./ears.js";
 import { APP_BROWSERS, createPtt, CUES, floatCommand, pttCommand, RECORDERS } from "./ptt.js";
 import * as desktop from "./desktop.js";
 import { readSelection } from "./selection.js";
+import { attachScreen, screenName } from "./screen-attach.js";
 import { hasBin } from "./platform.js";
 import { privateTmp } from "./private-tmp.js";
 import { redact, redactDeep } from "./redact.js";
@@ -795,6 +796,21 @@ app.post("/api/upload", express.json({ limit: "30mb" }), (req, res) => {
   res.json({ ok: true, path: target, bytes: buf.length });
 });
 
+/**
+ * The 📸 button beside the message box: a picture of the whole screen into the
+ * uploads folder, for the message being typed (src/screen-attach.ts). Asked
+ * for by the operator's own click, behind the session like every /api route;
+ * nothing here lets the model take one, which stays the screenshot tool's job.
+ */
+app.post("/api/look", async (_req, res) => {
+  const got = await attachScreen({
+    capture: (dir, name) => desktop.captureFront(dir, name, "screen"),
+    dir: path.join(DOCS_DIR, "uploads"),
+    max: 5 * 1024 * 1024,
+  });
+  res.status(got.ok ? 200 : 503).json(got);
+});
+
 app.get("/api/docs", (_req, res) => {
   fs.mkdirSync(DOCS_DIR, { recursive: true });
   const items = fs.readdirSync(DOCS_DIR)
@@ -1105,10 +1121,7 @@ const ptt = createPtt({
   hear: (wav) => ears.listen(wav),
   look: async () => {
     if (!loadPrefs(DATA_DIR).pttLooks) return null;
-    const d = new Date();
-    const two = (n: number) => String(n).padStart(2, "0");
-    const name = `screen-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.png`;
-    return desktop.captureFront(path.join(DOCS_DIR, "uploads"), name);
+    return desktop.captureFront(path.join(DOCS_DIR, "uploads"), screenName(new Date()));
   },
   selected: async () => {
     if (!loadPrefs(DATA_DIR).pttLooks) return null;

@@ -891,9 +891,11 @@ async function setVolumeDarwin(input: { level?: number; adjust?: number; mute?: 
  * before anything else can take focus; downscaled like any screenshot, and
  * checked to be a real PNG before it is offered to anyone.
  */
-export async function captureFront(dir: string, name: string): Promise<{ ok: true; file: string } | { ok: false; error: string }> {
+export async function captureFront(dir: string, name: string, target: "screen" | "window" = "window"): Promise<{ ok: true; file: string } | { ok: false; error: string }> {
   const raw = path.join(tmp(), `front-${process.pid}.png`);
-  const cap = await captureRaw(raw, "window");
+  // "screen" is for the HUD's own 📸 button (src/screen-attach.ts): pressed in
+  // the claw's window, so the window in front would be the claw.
+  const cap = await captureRaw(raw, target);
   if (!cap.ok) return cap;
   fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, name);
