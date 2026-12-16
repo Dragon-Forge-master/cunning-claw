@@ -37,7 +37,7 @@
     { id: "inside", label: "INSIDE THE CLAW", angle: 180, r: 330, stars: [
       { t: "The Glass", s: "his window · your machine only", u: "https://cunningclaw.com/features#rooms" },
       { t: "See it refuse", s: "the injection test", u: "https://cunningclaw.com/#attack" },
-      { t: "Everything he does", s: "tools · 95 connectors · a week", u: "https://cunningclaw.com/features" },
+      { t: "Everything he does", s: "tools · 96 connectors · a week", u: "https://cunningclaw.com/features" },
       { t: "How it is secured", s: "the box · the fence · the cards", u: "https://cunningclaw.com/security" },
       { t: "vs OpenClaw", s: "side by side, sourced", u: "https://cunningclaw.com/vs-openclaw" },
       { t: "Get set up", s: "Windows · Mac · Linux", u: "https://cunningclaw.com/install" },

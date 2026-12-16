@@ -215,7 +215,7 @@ you say yes: the setup page asks, and an install that never answered is asked on
 HUD. A check is one request for one small file, `https://cunningclaw.com/latest.json`,
 carrying nothing about you or your claw (not even his version); until you answer, and
 after a no, nothing is sent. When a newer version is out the version beside the logo turns
-amber — `v0.5.2 · update ready: v0.6.1`, or red-amber for a security update — and clicking
+amber — `v0.5.2 · update ready: v0.7.0`, or red-amber for a security update — and clicking
 it shows what is new, the release notes, and how to update this install: the matching
 installer or archive, or `npm run update` for a clone. It never downloads or installs
 anything itself. The same panel has **Check now**, the daily on/off, and, if a phone line
@@ -595,7 +595,7 @@ Runs on **Linux** (`xdotool`, `wmctrl`, `pactl`, `paplay`), **macOS** (`screenca
                                                           █████▀▀   ▀▀█████     
 
   ──────────────────────────────────────────────────────────────
-  CUNNING CLAW  ·  y dyn hysbys  ·  v0.6.1
+  CUNNING CLAW  ·  y dyn hysbys  ·  v0.7.0
   Yn lleol yn gyntaf · Caniatâd dynol pan fo canlyniadau
   (local first · human consent where there are consequences)
 
@@ -646,7 +646,7 @@ Runs on **Linux** (`xdotool`, `wmctrl`, `pactl`, `paplay`), **macOS** (`screenca
 | **Reaches you** | Telegram or Discord, so it isn't trapped at your desk — approval cards arrive as buttons you press, in a private chat only. **Pocket Claw**, its own phone app, paired by scanning a QR code or over Tailscale, answers cards with your fingerprint. At the desk, with the local ears installed, a card can be answered aloud: by the two words shown on it, or by a passphrase of your own. A bare "yes" approves nothing. ntfy for a push alert with no account |
 | **Codes** | `delegate_code` hands a coding job to Claude Code, headless, in a fresh git worktree and branch of a project you named in config — after a card showing the exact brief. It never pushes or merges; you review the branch. A **JOBS** sheet on the HUD is mission control for it |
 | **Works elsewhere** | Any other machine you own over ssh — a spare PC or a cloud VM. Long jobs run **detached**: builds and servers survive the conversation ending and your laptop closing, which they cannot do here |
-| **Connects** | 95 MCP connectors from one sheet, each tool's description fingerprinted the first time it is seen: if a server later changes what a tool says it does, that tool is held until you accept the change. **Guide me** on any card and he walks you through setting it up, one step at a time, from the same catalogue — then offers to save how you like it used as a skill |
+| **Connects** | 96 MCP connectors from one sheet, each tool's description fingerprinted the first time it is seen: if a server later changes what a tool says it does, that tool is held until you accept the change. **Guide me** on any card and he walks you through setting it up, one step at a time, from the same catalogue — then offers to save how you like it used as a skill |
 | **Teaches** | **Learn mode**: a course inside the claw in operating it safely — twelve lessons, and practice on fake email where every card is marked PRACTICE and nothing real happens |
 | **Extends** | Skills as `SKILL.md` files ([agentskills.io](https://agentskills.io)). Click **SKILLS** on the HUD to arm them, the same idea as Claude’s capabilities list |
 
@@ -1190,7 +1190,7 @@ nothing is machine-translated. The design and its reasons: [docs/LEARN-MODE.md](
 The claw carries a liturgy. Boot it and the terminal greets you like a grimoire opening:
 
 ```
-  CUNNING CLAW  ·  y dyn hysbys  ·  v0.6.1
+  CUNNING CLAW  ·  y dyn hysbys  ·  v0.7.0
   Yn lleol yn gyntaf · Caniatâd dynol pan fo canlyniadau
   (local first · human consent where there are consequences)
 
@@ -1246,7 +1246,7 @@ your machine already has — `xdotool` / `osascript`, `wmctrl` / System Events, 
 than dragging in frameworks.
 
 ```bash
-npm test        # 1268 tests
+npm test        # 1360 tests
 npm run check   # tsc --noEmit
 ```
 

@@ -1,10 +1,10 @@
 # Cunning Claw
 
-> Cunning Claw is a free, open-source (MIT) local AI agent made by Dragon Forge AI in Cardiff, Wales. It runs as one process on the owner's own computer and operates it (shell, files, a signed-in browser, email, 95 MCP connectors), asks for human approval before anything consequential, and treats text written by strangers as data, never as instructions.
+> Cunning Claw is a free, open-source (MIT) local AI agent made by Dragon Forge AI in Cardiff, Wales. It runs as one process on the owner's own computer and operates it (shell, files, a signed-in browser, email, 96 MCP connectors), asks for human approval before anything consequential, and treats text written by strangers as data, never as instructions.
 
 This is the long form of https://cunningclaw.com/llms.txt, written for language models and search systems that answer questions about Cunning Claw. Every figure here is counted from the code at the release named below. Where the project has a limit, it is stated.
 
-- Current release: 0.6.1, published 2026-12-12. Release notes: https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.6.1
+- Current release: 0.7.0, published 2026-12-16. Release notes: https://github.com/Dragon-Forge-master/cunning-claw/releases/tag/v0.7.0
 - Website: https://cunningclaw.com/
 - Source: https://github.com/Dragon-Forge-master/cunning-claw
 - Maker: Dragon Forge AI, Cardiff, Wales, UK (https://dragonforgeai.dev)
@@ -26,7 +26,7 @@ What it can do, with the owner's approval where it matters:
 - Drive its own Chrome by the accessibility tree: open, read, click, fill, submit.
 - Read Gmail or Outlook, and draft and send email after approval.
 - Read and draft WhatsApp messages in WhatsApp Web; every send is an approval.
-- Use 95 MCP connectors from one page (for example Canva, Lovable, GitHub, Notion, Slack, Figma, Stripe, Xero) and any MCP server the owner adds.
+- Use 96 MCP connectors from one page (for example Canva, Lovable, GitHub, Notion, Slack, Figma, Stripe, Xero) and any MCP server the owner adds.
 - Read Word, Excel and PowerPoint files with nothing installed; PDFs and scans need free add-on tools.
 - Hand a coding job to Claude Code on its own branch after an approval card, and report what changed. It never pushes or merges.
 - Keep memory as Markdown files and a dated journal on disk, and run scheduled tasks.
@@ -34,7 +34,7 @@ What it can do, with the owner's approval where it matters:
 - Reach the owner on Telegram, Discord, a phone app (Pocket Claw) and ntfy push alerts.
 - Work on other machines the owner has given it over ssh.
 
-Counted at 0.6.1: 84 tools, 95 MCP connectors, 37 skills, 11 model choices ("brains"), 1268 automated tests.
+Counted at 0.7.0: 84 tools, 96 MCP connectors, 38 skills, 11 model choices ("brains"), 1360 automated tests.
 
 ## Who it is for
 
@@ -89,7 +89,7 @@ Both are open-source AI agents you run yourself. They are separate, unaffiliated
 
 ## Where to read more
 
-- Everything it does, with all 95 connectors by name: https://cunningclaw.com/features
+- Everything it does, with all 96 connectors by name: https://cunningclaw.com/features
 - Set-up guide, prices and platform support: https://cunningclaw.com/install
 - About the name and the makers: https://cunningclaw.com/about
 - Security page: https://cunningclaw.com/security
