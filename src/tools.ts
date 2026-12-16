@@ -25,7 +25,7 @@ import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
-import { forgeRenderAvailable, planForgeScene, runForgeScene } from "./awen.js";
+import { forgeRenderAvailable, planForgeScene, runForgeScene, type ForgeSceneDeps } from "./awen.js";
 import { collapseHome, expandHome, isSensitivePath } from "./paths.js";
 import { grepFiles, globFiles, planEdit, commitEdit, readTodos, writeTodos, formatTodos, numberLines, resolveWorkPath, listLocalRepos } from "./coding.js";
 import { openPreview, closePreview, reloadPreview, servePath, parseNavigableUrl } from "./preview.js";
@@ -1655,6 +1655,12 @@ export function syncShowWhereTool(tools: { serverId: string; remoteName: string 
   if (want && at < 0) toolDefinitions.push(SHOW_WHERE_TOOL);
   if (!want && at >= 0) toolDefinitions.splice(at, 1);
   return want;
+}
+
+/** Test seam: stand in for ffmpeg/Blender probes (and soft render) without a machine. */
+let forgeSceneDeps: ForgeSceneDeps = {};
+export function setForgeSceneDepsForTests(deps: ForgeSceneDeps | null): void {
+  forgeSceneDeps = deps ?? {};
 }
 
 /**
@@ -3828,12 +3834,16 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         const brief = String(input.brief ?? "");
         const film = Boolean(input.film);
         const engine = (input.engine as "auto" | "soft" | "blender" | undefined) ?? "auto";
-        const planned = await planForgeScene({
+        const forgeInput = {
           brief,
           recipe: input.recipe ? String(input.recipe) : undefined,
           film,
           engine,
-        });
+          frames: input.frames != null ? Number(input.frames) : undefined,
+          width: input.width != null ? Number(input.width) : undefined,
+          height: input.height != null ? Number(input.height) : undefined,
+        };
+        const planned = await planForgeScene(forgeInput, forgeSceneDeps);
         if (!planned.ok) return planned.message;
         if (planned.needsCard) {
           const ok = await ctx.requestApproval(
@@ -3842,12 +3852,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           );
           if (!ok) return "The operator declined the forge. Nothing was rendered.";
         }
-        const r = await runForgeScene({
-          brief,
-          recipe: input.recipe ? String(input.recipe) : undefined,
-          film,
-          engine,
-        });
+        const r = await runForgeScene(forgeInput, forgeSceneDeps);
         if (!r.ok) return r.message;
         if (r.dir) {
           const served = servePath(r.dir);

@@ -15,7 +15,7 @@ import {
   softRenderForgeRing,
   writeGallery,
 } from "./awen.js";
-import { toolDefinitions, executeTool, syncForgeSceneTool, type ToolContext } from "./tools.js";
+import { toolDefinitions, executeTool, setForgeSceneDepsForTests, syncForgeSceneTool, type ToolContext } from "./tools.js";
 
 function ctx(over: Partial<ToolContext> = {}): ToolContext {
   return {
@@ -178,19 +178,26 @@ test("forge_scene refuses a franchise through the tool", async () => {
 });
 
 test("forge_scene raises a card for film and stops when declined", async () => {
+  // CI runners often have no ffmpeg; stand in so the card path is reached
+  // (without this, planForgeScene refuses before asking — correct on a bare box).
+  setForgeSceneDepsForTests({ hasBin: async (b) => b === "ffmpeg" });
   let asked = false;
-  const out = await executeTool(
-    "forge_scene",
-    { brief: "orbital forge workshop", engine: "soft", film: true, frames: 2, width: 32, height: 18 },
-    ctx({
-      requestApproval: async () => {
-        asked = true;
-        return false;
-      },
-    }),
-  );
-  assert.equal(asked, true);
-  assert.match(String(out), /declined/i);
+  try {
+    const out = await executeTool(
+      "forge_scene",
+      { brief: "orbital forge workshop", engine: "soft", film: true, frames: 2, width: 32, height: 18 },
+      ctx({
+        requestApproval: async () => {
+          asked = true;
+          return false;
+        },
+      }),
+    );
+    assert.equal(asked, true);
+    assert.match(String(out), /declined/i);
+  } finally {
+    setForgeSceneDepsForTests(null);
+  }
 });
 
 test("softRenderForgeRing end-to-end with real ffmpeg produces a PNG (skipped if ffmpeg missing)", async (t) => {
