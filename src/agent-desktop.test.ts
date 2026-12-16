@@ -152,3 +152,60 @@ test("agent-desktop: the rules follow the connector whatever name it was added u
   assert.equal(isAgentDesktopTool(all[2], all), false, "another connector with a desktop_ tool is not it");
   assert.equal(isAgentDesktopTool(undefined, all), false);
 });
+
+// --- Show me where ----------------------------------------------------------------
+
+/** The calculator as agent-desktop 1.4.1 really reported it on a 1280x800 screen (16 Dec 2026). */
+const CALC = `{"version":"2.7","ok":true,"command":"snapshot","data":{"app":"gnome-calculator","snapshot_id":"s1r6dv6b5ec1ai","tree":{"role":"window","bounds":{"height":498.0,"width":360.0,"x":460.0,"y":165.0},"children":[{"role":"button","name":"7","ref_id":"@s1r6dv6b5ec1ai:e6","bounds":{"height":44.0,"width":62.0,"x":476.0,"y":455.0}},{"role":"button","name":"=","ref_id":"@s1r6dv6b5ec1ai:e28"}]}}}`;
+
+test("show me where: a control's place comes from the snapshot's own bounds, and the ring is that place as a share of the screen", async () => {
+  const { whereIs, ringOn } = await import("./agent-desktop.js");
+  forgetSnapshots();
+  rememberSnapshot(CALC);
+  const seven = whereIs("@s1r6dv6b5ec1ai:e6")!;
+  assert.deepEqual(seven, { app: "gnome-calculator", role: "button", name: "7", bounds: { x: 476, y: 455, width: 62, height: 44 }, window: { x: 460, y: 165, width: 360, height: 498 } });
+  // 6 px of room round it, as fractions of a 1280x800 screen.
+  assert.deepEqual(ringOn(seven.bounds!, { w: 1280, h: 800 }), { left: 0.36719, top: 0.56125, width: 0.05781, height: 0.07 });
+  assert.equal(whereIs("@s1r6dv6b5ec1ai:e28")!.bounds, undefined, "a control snapshotted without bounds has no place");
+  assert.equal(whereIs("@nosuch:e1"), null);
+  // A position that is not on the screen (a desktop that reports places inside the window only): no ring, never a wrong one.
+  assert.equal(ringOn({ x: 1300, y: 10, width: 62, height: 44 }, { w: 1280, h: 800 }), null);
+  assert.equal(ringOn({ x: -5, y: 10, width: 62, height: 44 }, { w: 1280, h: 800 }), null);
+});
+
+test("show me where: the tool shows the HUD the screen with the control ringed, presses nothing, asks nothing, and exists only with the connector", async () => {
+  const { executeTool, setScreenPictureForTests, syncShowWhereTool, toolDefinitions } = await import("./tools.js");
+  forgetSnapshots();
+  rememberSnapshot(CALC);
+  const shown: { event: string; data: any }[] = [];
+  let cards = 0;
+  const ctx: any = { emit: (event: string, data: any) => shown.push({ event, data }), requestApproval: async () => { cards++; return true; } };
+  try {
+    setScreenPictureForTests(async () => ({ ok: true, data: "iVBORw0KGgo=", screen: { w: 1280, h: 800 } }));
+    const out = String(await executeTool("show_where", { ref_id: "@s1r6dv6b5ec1ai:e6", say: "Press this one" }, ctx));
+    assert.match(out, /^Shown to the operator on the HUD: their screen with the button "7" in gnome-calculator ringed, labelled "Press this one"\. Nothing was pressed\.$/);
+    assert.deepEqual(shown[0], { event: "show_where", data: {
+      picture: { mime: "image/png", data: "iVBORw0KGgo=" },
+      ring: { left: 0.36719, top: 0.56125, width: 0.05781, height: 0.07 },
+      label: "Press this one", control: 'button "7"', app: "gnome-calculator",
+    } });
+    assert.equal(cards, 0, "pointing asks for nothing");
+    assert.doesNotMatch(out, /iVBOR/, "the picture is for the operator; the model gets words");
+    // No positions in the snapshot, no record of the control, no screen: said plainly, with the way forward.
+    assert.match(String(await executeTool("show_where", { ref_id: "@s1r6dv6b5ec1ai:e28" }, ctx)), /Take it again with include_bounds: true/);
+    assert.match(String(await executeTool("show_where", { ref_id: "@gone:e1" }, ctx)), /no record of that control/);
+    setScreenPictureForTests(async () => ({ ok: false, error: "no working screenshot tool" }));
+    assert.match(String(await executeTool("show_where", { ref_id: "@s1r6dv6b5ec1ai:e6" }, ctx)), /Tell the operator in words where it is: the button "7" in gnome-calculator/);
+    assert.equal(shown.length, 1);
+  } finally {
+    setScreenPictureForTests(null);
+  }
+  // The tool is on the roster only while an agent-desktop connector is.
+  const has = () => toolDefinitions.some((t) => t.name === "show_where");
+  assert.equal(syncShowWhereTool([]), false);
+  assert.equal(has(), false);
+  assert.equal(syncShowWhereTool([{ serverId: "deskhands", remoteName: "desktop_snapshot" }, { serverId: "deskhands", remoteName: "desktop_click" }]), true);
+  assert.equal(has(), true);
+  syncShowWhereTool([{ serverId: "notes", remoteName: "list_notes" }]);
+  assert.equal(has(), false, "connector gone, tool gone");
+});

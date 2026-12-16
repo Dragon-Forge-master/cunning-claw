@@ -20,7 +20,7 @@ import { gateUnloadedCall, keepLoaded, loadToolsResult } from "./tool-diet.js";
 import * as tax from "./tax.js";
 import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, isShellWindow, opensALauncher, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive, trustedActive } from "./consequence.js";
 import { trustedPath } from "./trusted.js";
-import { isAgentDesktopTool, isSnapshotLike, judgeDesktopCall, rememberSnapshot } from "./agent-desktop.js";
+import { isAgentDesktopTool, isSnapshotLike, judgeDesktopCall, rememberSnapshot, ringOn, whereIs } from "./agent-desktop.js";
 import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
@@ -1616,6 +1616,75 @@ export function syncXTool(env: NodeJS.ProcessEnv = process.env, dataDir: string 
   return want;
 }
 syncXTool();
+
+/**
+ * "Show me where": the claw points at a control on the operator's screen
+ * instead of pressing it. Asked for on 16 December 2026 (OpenAI's Skydive
+ * does it on a Mac): teaching is safer than doing, and for "where do I turn
+ * on dark mode?" it is the better answer.
+ *
+ * It needs the agent-desktop connector for the control's position, so the
+ * tool exists only while that connector is connected (syncShowWhereTool,
+ * run before each request's tool list is built): no schema on a claw
+ * without it (the roster is on a budget, tool-diet.ts). The picture goes to
+ * the HUD and nowhere else: not to the model, a phone line or Pocket.
+ * Nothing is pressed, typed or moved, so it asks for nothing.
+ */
+export const SHOW_WHERE_TOOL: Anthropic.Tool = {
+  name: "show_where",
+  description:
+    "Point at a control on the operator's screen WITHOUT pressing it: the HUD shows them the screen with that control ringed and your " +
+    "few words beside it. Use it when they ask where something is, or would rather do a step themselves. " +
+    "ref_id comes from a desktop_snapshot taken with include_bounds: true.",
+  input_schema: {
+    type: "object",
+    properties: {
+      ref_id: { type: "string", description: "The control's ref from that snapshot (@<snapshot_id>:eN)" },
+      say: { type: "string", description: "A few words to show beside it, e.g. 'Press this to save'" },
+    },
+    required: ["ref_id"],
+    additionalProperties: false,
+  },
+};
+
+/** Offer show_where exactly while an agent-desktop connector is connected. */
+export function syncShowWhereTool(tools: { serverId: string; remoteName: string }[] = mcp.listMcpTools()): boolean {
+  const want = tools.some((t) => isAgentDesktopTool(t, tools));
+  const at = toolDefinitions.indexOf(SHOW_WHERE_TOOL);
+  if (want && at < 0) toolDefinitions.push(SHOW_WHERE_TOOL);
+  if (!want && at >= 0) toolDefinitions.splice(at, 1);
+  return want;
+}
+
+/** Test seam: the screen's picture, so show_where runs without a display. */
+let screenPicture: typeof desktop.captureScreenPicture = desktop.captureScreenPicture;
+export function setScreenPictureForTests(fn: typeof desktop.captureScreenPicture | null): void {
+  screenPicture = fn ?? desktop.captureScreenPicture;
+}
+
+async function showWhere(input: { ref_id?: unknown; say?: unknown }, ctx: ToolContext): Promise<string> {
+  const ref = String(input?.ref_id ?? "").trim();
+  if (!/^@[A-Za-z0-9]{1,40}:e\d{1,6}$/.test(ref)) return "show_where needs a ref_id from a desktop_snapshot, like @s8f3k2p9:e8.";
+  const at = whereIs(ref);
+  if (!at) return "The claw has no record of that control. Take a desktop_snapshot of the app with include_bounds: true, then point with a ref from it.";
+  if (!at.bounds) return "That snapshot was taken without positions. Take it again with include_bounds: true, then point with a ref from the new snapshot.";
+  const shot = await screenPicture();
+  if (!shot.ok) return `Could not take a picture of the screen to point on (${shot.error}). Tell the operator in words where it is: the ${at.role} "${at.name}" in ${at.app}.`;
+  const ring = ringOn(at.bounds, shot.screen);
+  // A label is the claw's own words about the operator's screen: short, and plain text.
+  const say = String(input?.say ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const label = say || `${at.name || at.role} is here`;
+  ctx.emit("show_where", {
+    picture: { mime: "image/png", data: shot.data },
+    ring,
+    label,
+    control: `${at.role} "${at.name}"`.slice(0, 160),
+    app: at.app.slice(0, 120),
+  });
+  return ring
+    ? `Shown to the operator on the HUD: their screen with the ${at.role} "${at.name}" in ${at.app} ringed, labelled "${label}". Nothing was pressed.`
+    : `Shown to the operator on the HUD: a picture of their screen, but without a ring: this desktop does not report where the control is on the screen. Tell them in words: the ${at.role} "${at.name}" in ${at.app}. Nothing was pressed.`;
+}
 
 /** What x.ts needs from this process: the switch, the keys, the network and the sign-in. */
 export function xDeps(): XDeps {
@@ -3671,6 +3740,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         return await homeAssistantTool(input, ctx, {
           gate: (step, summary, detail) => gate(ctx, step, summary, detail),
         });
+      case "show_where": return await showWhere(input ?? {}, ctx);
       case "set_timer": return setTimer(input, ctx);
       case "skill_read": return readSkill(String(input.name ?? ""));
       case "skill_write": {
@@ -3744,9 +3814,10 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
                 : await gate(ctx, { tool: name, match: JSON.stringify(input ?? {}) }, verdict.summary, detail);
               if (!ok) return "The user declined the desktop action. Nothing was pressed or typed.";
             }
-            const out = await mcp.callTool(name, input);
-            if (isSnapshotLike(known.remoteName)) rememberSnapshot(out);
-            return out;
+            // Noted from the server's own text, before it is cut and fenced for
+            // the model: a snapshot with positions outgrows the cut, and the cut
+            // copy is not JSON (found on the first real run, 16 Dec 2026).
+            return await mcp.callTool(name, input, isSnapshotLike(known.remoteName) ? rememberSnapshot : undefined);
           }
           // The consent guard runs before the ordinary card, and its card is
           // not optional: a marketing send asks even if the operator once

@@ -942,7 +942,14 @@ export function repairNestedInput(
 }
 
 /** Invoke an MCP tool. The result is untrusted JSON, still fenced. */
-export async function callTool(localToolName: string, input: unknown): Promise<string> {
+/**
+ * `onRaw` is handed the result's text exactly as the server sent it, before
+ * it is cut to maxResultChars and fenced for the model. For a caller that
+ * must read the result as data (agent-desktop's snapshots, src/agent-desktop.ts:
+ * a snapshot with positions is longer than the cut, and the cut copy is not
+ * JSON any more). It is never what the model sees.
+ */
+export async function callTool(localToolName: string, input: unknown, onRaw?: (text: string) => void): Promise<string> {
   const tool = findMcpTool(localToolName);
   if (!tool) return `Unknown MCP tool: ${localToolName}. Call mcp_status, then mcp_schema before guessing names.`;
   const conn = connections.get(tool.serverId);
@@ -964,6 +971,11 @@ export async function callTool(localToolName: string, input: unknown): Promise<s
       result = await conn.rpc("tools/call", { name: tool.remoteName, arguments: repaired.value ?? {} });
       if (!result?.isError) break;
       if (i < attempts - 1) await new Promise((r) => setTimeout(r, 1200));
+    }
+    if (onRaw && !result?.isError) {
+      try {
+        onRaw((Array.isArray(result?.content) ? result.content : []).filter((b: any) => b?.type === "text" && typeof b.text === "string").map((b: any) => b.text).join("\n"));
+      } catch { /* a note for later, never a reason to fail the call */ }
     }
     const flagged = result?.isError ? "The tool reported an error (after a retry).\n" : "";
     return repaired.note + flagged + formatMcpResult(tool, result, mcpConfig().maxResultChars);

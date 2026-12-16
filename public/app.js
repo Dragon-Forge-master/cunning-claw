@@ -1135,6 +1135,48 @@ es.addEventListener("trusted_step", (e) => {
   chatLog.scrollTop = chatLog.scrollHeight;
 });
 
+// "Show me where" (show_where in src/tools.ts): the operator's own screen,
+// with the control ringed and the claw's few words beside it. He points; he
+// presses nothing. Built from elements: the picture is a data: address of a
+// PNG in clean base64, and every word is set as text.
+es.addEventListener("show_where", (e) => {
+  const { picture, ring, label, control, app } = sseData(e);
+  if (!picture || picture.mime !== "image/png" || typeof picture.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(picture.data)) return;
+  const fig = document.createElement("div");
+  fig.className = "where";
+  const frame = document.createElement("div");
+  frame.className = "where-frame";
+  const img = document.createElement("img");
+  img.alt = `Your screen, with ${String(control || "the control")} in ${String(app || "the app")} ringed`;
+  img.src = `data:image/png;base64,${picture.data}`;
+  frame.appendChild(img);
+  const num = (v) => (typeof v === "number" && v >= 0 && v <= 1 ? v : null);
+  const r = ring && [ring.left, ring.top, ring.width, ring.height].every((v) => num(v) !== null) ? ring : null;
+  if (r) {
+    const mark = document.createElement("div");
+    mark.className = "where-ring";
+    mark.style.left = `${r.left * 100}%`;
+    mark.style.top = `${r.top * 100}%`;
+    mark.style.width = `${r.width * 100}%`;
+    mark.style.height = `${r.height * 100}%`;
+    const tag = document.createElement("div");
+    tag.className = "where-tag";
+    tag.textContent = String(label || "Here");
+    // The words sit under the ring, or over it near the bottom of the screen; kept inside the picture.
+    tag.style.left = `${Math.min(Math.max(r.left * 100, 1), 70)}%`;
+    if (r.top + r.height > 0.85) tag.style.bottom = `${(1 - r.top) * 100 + 1}%`;
+    else tag.style.top = `${(r.top + r.height) * 100 + 1}%`;
+    frame.append(mark, tag);
+  }
+  const cap = document.createElement("div");
+  cap.className = "where-cap";
+  cap.textContent = `☞ ${String(label || "Here")} — ${String(control || "")} in ${String(app || "")}. He is pointing; nothing was pressed. Click the picture to enlarge.`;
+  frame.addEventListener("click", () => fig.classList.toggle("big"));
+  fig.append(frame, cap);
+  chatLog.appendChild(fig);
+  chatLog.scrollTop = chatLog.scrollHeight;
+});
+
 es.addEventListener("plan_step", (e) => {
   const { plan, step, tool, match } = sseData(e);
   const div = document.createElement("div");

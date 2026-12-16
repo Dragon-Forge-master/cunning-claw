@@ -392,10 +392,18 @@ rules of its own, whatever name you add it under (`src/agent-desktop.ts`, each w
 - A password field is never typed into, set, cleared or read.
 - Looking (snapshots, lists, a screenshot) is free, and what it reads is outside content.
 
-Checked against agent-desktop 1.4.1's 75 tools, and run for real on a machine with no desktop:
-the status read ran, the sandbox tools were refused, and a key press aimed at WhatsApp raised
-its card. Not yet tried on a real desktop session. It joins the built-in connector list at the
-next release.
+**Show me where.** Ask "where is the Save button?" and he points instead of pressing: the HUD
+shows your own screen with that control ringed and a few words beside it (`show_where`, which
+exists only while this connector is connected). The picture goes to the HUD and nowhere else,
+and nothing is pressed, so it asks for nothing. If a desktop does not report where controls
+are on the screen, he shows the screen without a ring and says where in words, rather than
+ring the wrong place.
+
+Checked against agent-desktop 1.4.1's 75 tools, and run for real on an X11 desktop (a virtual
+screen with GNOME Calculator): he ringed the 7 button exactly; and asked to press 7, +, 2, =,
+each press raised a card naming the button, and the display read 7 after the first. The
+sandbox tools were refused, and a key press aimed at WhatsApp raised its card. Not yet tried
+under Wayland or on Windows. It joins the built-in connector list at the next release.
 
 ### Trusted mode
 

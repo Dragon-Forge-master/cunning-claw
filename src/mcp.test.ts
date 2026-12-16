@@ -640,3 +640,35 @@ test("a server's tool names are short plain words, one tool each, and never anot
   assert.equal(acceptableToolName("x".repeat(65)), false);
   assert.equal(acceptableToolName("list_issues"), true);
 });
+
+test("callTool hands onRaw the server's whole text, uncut, while the model's copy is cut and fenced", async () => {
+  // agent-desktop's snapshot with positions is longer than maxResultChars.
+  // Read from the cut copy it was not JSON, so the claw kept no record of
+  // any control: show_where said so and every desktop card lost its name
+  // (found on the first run against a real desktop, 16 Dec 2026).
+  const big = JSON.stringify({ ok: true, data: { snapshot_id: "s1", app: "calc", tree: { children: Array.from({ length: 900 }, (_, i) => ({ role: "button", name: `b${i}`, ref_id: `@s1:e${i}`, bounds: { x: i, y: i, width: 10, height: 10 } })) } } });
+  assert.ok(big.length > 30_000);
+  const mock = await listen((_req, body, res) => {
+    let msg: any = {};
+    try { msg = JSON.parse(body || "{}"); } catch { /* empty notify */ }
+    res.setHeader("mcp-session-id", "sess-raw");
+    if (!msg.id) { res.statusCode = 202; res.end(); return; }
+    res.setHeader("Content-Type", "application/json");
+    if (msg.method === "initialize") return void res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "ad" } } }));
+    if (msg.method === "tools/list") return void res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "desktop_snapshot", description: "Capture the tree.", inputSchema: { type: "object", properties: {} } }] } }));
+    if (msg.method === "tools/call") return void res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: big }] } }));
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { message: "unknown" } }));
+  });
+  try {
+    await connectServers([{ id: "ad", transport: "http", url: mock.url }]);
+    let raw = "";
+    const out = await callTool("mcp__ad__desktop_snapshot", {}, (t) => { raw = t; });
+    assert.equal(raw, big, "the whole of it, as sent");
+    assert.equal(JSON.parse(raw).data.tree.children.length, 900);
+    assert.ok(out.length < big.length, "the model's copy is cut");
+    assert.throws(() => JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)), "and the cut copy is not JSON, which is why onRaw exists");
+  } finally {
+    shutdown();
+    await mock.close();
+  }
+});

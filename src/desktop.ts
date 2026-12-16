@@ -907,3 +907,27 @@ export async function captureFront(dir: string, name: string): Promise<{ ok: tru
   }
   return { ok: true, file: out };
 }
+
+/**
+ * A picture of the whole screen for the HUD to draw on (show_where in
+ * tools.ts): the bytes, downscaled like any screenshot, and the size the
+ * screen really is, so a position on the screen maps onto the picture
+ * whatever it was scaled to.
+ */
+export async function captureScreenPicture(): Promise<{ ok: true; data: string; screen: { w: number; h: number } } | { ok: false; error: string }> {
+  const dir = tmp();
+  const raw = path.join(dir, `where-raw-${process.pid}.png`);
+  const out = path.join(dir, `where-${process.pid}.png`);
+  const cap = await captureRaw(raw, "screen");
+  if (!cap.ok) return cap;
+  const screen = imageSize(raw);
+  if (!screen) return { ok: false, error: "the screenshot came back broken" };
+  const final = await downscale(raw, out);
+  try {
+    const bytes = fs.readFileSync(final);
+    if (bytes.length < 1024 || !imageSize(final)) return { ok: false, error: "the screenshot came back broken" };
+    return { ok: true, data: bytes.toString("base64"), screen };
+  } finally {
+    for (const f of [raw, out]) { try { fs.unlinkSync(f); } catch { /* already gone */ } }
+  }
+}

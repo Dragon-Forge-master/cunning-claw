@@ -70,8 +70,15 @@ export interface DesktopRules {
   focusedTitle?: string | null;
 }
 
-interface SeenElement { role: string; name: string }
-interface SeenSnapshot { app: string; elements: Map<string, SeenElement> }
+export interface Box { x: number; y: number; width: number; height: number }
+interface SeenElement { role: string; name: string; bounds?: Box }
+interface SeenSnapshot { app: string; elements: Map<string, SeenElement>; window?: Box }
+
+/** A box as the connector reports one: four finite numbers, a real size. */
+function boxOf(raw: any): Box | undefined {
+  const b = { x: Number(raw?.x), y: Number(raw?.y), width: Number(raw?.width), height: Number(raw?.height) };
+  return [b.x, b.y, b.width, b.height].every(Number.isFinite) && b.width > 0 && b.height > 0 ? b : undefined;
+}
 
 /** The last few snapshots, by id: which app each was of, and what each ref is. */
 const snapshots = new Map<string, SeenSnapshot>();
@@ -102,7 +109,7 @@ export function rememberSnapshot(resultText: string): void {
   const walk = (node: any, depth: number): void => {
     if (!node || typeof node !== "object" || depth > 60 || elements.size > 5000) return;
     if (typeof node.ref_id === "string") {
-      elements.set(node.ref_id, { role: String(node.role ?? "").slice(0, 60), name: String(node.name ?? node.value ?? "").replace(/\s+/g, " ").slice(0, 120) });
+      elements.set(node.ref_id, { role: String(node.role ?? "").slice(0, 60), name: String(node.name ?? node.value ?? "").replace(/\s+/g, " ").slice(0, 120), bounds: boxOf(node.bounds) });
     }
     for (const key of ["children", "matches", "elements", "results"]) {
       if (Array.isArray(node[key])) for (const c of node[key]) walk(c, depth + 1);
@@ -110,7 +117,7 @@ export function rememberSnapshot(resultText: string): void {
   };
   walk(data?.tree ?? data, 0);
   snapshots.delete(id);
-  snapshots.set(id, { app, elements });
+  snapshots.set(id, { app, elements, window: boxOf(data?.tree?.bounds) });
   while (snapshots.size > KEEP) snapshots.delete(snapshots.keys().next().value as string);
 }
 
@@ -236,4 +243,34 @@ export function judgeDesktopCall(remoteName: string, input: unknown, rules: Desk
 /** Whether a result should be noted for later actions. */
 export function isSnapshotLike(remoteName: string): boolean {
   return ["snapshot", "find", "observe"].includes(commandOf(remoteName));
+}
+
+/**
+ * Where a control is, for "show me where": the claw points instead of
+ * pressing. Known only when the snapshot that issued the ref was taken with
+ * bounds (include_bounds), which the reply says how to get.
+ */
+export function whereIs(ref: string): { app: string; role: string; name: string; bounds?: Box; window?: Box } | null {
+  const seen = snapshots.get(String(ref).trim().slice(1).split(":")[0]);
+  const el = seen?.elements.get(String(ref).trim());
+  if (!seen || !el) return null;
+  return { app: seen.app, role: el.role, name: el.name, bounds: el.bounds, window: seen.window };
+}
+
+/**
+ * The ring to draw over a picture of the screen, as fractions of the
+ * picture, with a little room round the control. Null when the control is
+ * not inside the picture: then the coordinates are not the screen's (a
+ * desktop that reports positions inside the window only), and a ring in the
+ * wrong place would be worse than none.
+ */
+export function ringOn(bounds: Box, screen: { w: number; h: number }, pad = 6): { left: number; top: number; width: number; height: number } | null {
+  if (!(screen.w > 0 && screen.h > 0)) return null;
+  if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > screen.w + 1 || bounds.y + bounds.height > screen.h + 1) return null;
+  const x = Math.max(0, bounds.x - pad);
+  const y = Math.max(0, bounds.y - pad);
+  const w = Math.min(screen.w - x, bounds.width + pad * 2);
+  const h = Math.min(screen.h - y, bounds.height + pad * 2);
+  const f = (n: number) => Math.round(n * 1e5) / 1e5;
+  return { left: f(x / screen.w), top: f(y / screen.h), width: f(w / screen.w), height: f(h / screen.h) };
 }
