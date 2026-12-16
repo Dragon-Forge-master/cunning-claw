@@ -243,7 +243,7 @@ async function pttPanel(list) {
   const looks = document.createElement("div"); looks.className = "hint";
   const lookBtn = document.createElement("button");
   const paintLook = (on) => {
-    lookBtn.textContent = on ? "SHOWS THE WINDOW IN FRONT: ON" : "SHOWS THE WINDOW IN FRONT: OFF";
+    lookBtn.textContent = on ? "SHOWS THE WINDOW AND SELECTION: ON" : "SHOWS THE WINDOW AND SELECTION: OFF";
     lookBtn.dataset.on = on ? "1" : "";
   };
   paintLook(prefs.pttLooks !== false);
@@ -251,9 +251,10 @@ async function pttPanel(list) {
     const out = await (await fetch("/api/hud-prefs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pttLooks: !lookBtn.dataset.on }) })).json();
     paintLook(out.pttLooks !== false);
   });
-  looks.textContent = "When on, pressing the hotkey also shows him a picture of the window you are looking at, so you can say " +
-    "\"what does this mean?\" or \"reply to this\". The picture goes to the AI model you chose, like any screenshot, " +
-    "and is kept in Documents/CunningClaw/uploads. Turn it off before talking over anything private. ";
+  looks.textContent = "When on, pressing the hotkey also shows him a picture of the window you are looking at, and any text you have " +
+    "highlighted in it, so you can say \"what does this mean?\", or highlight a paragraph and say \"make this more polite\": " +
+    "he puts the new version on your clipboard and you press Ctrl+V. Both go to the AI model you chose, like any screenshot, " +
+    "and are kept in Documents/CunningClaw/uploads. Turn it off before talking over anything private. ";
   looks.append(lookBtn);
   const entry = document.createElement("div"); entry.className = "entry";
   const tryIt = document.createElement("button"); tryIt.className = "save"; tryIt.textContent = "TRY IT NOW";

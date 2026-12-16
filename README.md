@@ -350,6 +350,12 @@ needs no explaining. The picture goes to the model you chose, like any screensho
 `Documents/CunningClaw/uploads`; the window's title is left out of the message, because a web
 page chooses its own title. A switch on the panel turns it off.
 
+**Do it to what you have selected.** Highlight text in any window, press the hotkey and say
+"make this more polite" or "translate this into Welsh". He reads the highlight (Linux keeps it
+ready without a copy; `wl-paste`, `xclip` or `xsel` reads it), and puts his version on the
+clipboard for you to paste with Ctrl+V. Nothing is typed into your windows for you, so nothing
+can be sent by accident. The same switch turns it off.
+
 **The floating window.** A second shortcut opens the HUD's compact view (`/?compact`: the
 conversation, the cards and the message box) as a small window of its own; right-click its title
 bar and choose Always on Top to keep it beside your work.

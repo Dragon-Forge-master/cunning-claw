@@ -15,6 +15,7 @@ import * as voice from "./voice.js";
 import * as ears from "./ears.js";
 import { APP_BROWSERS, createPtt, CUES, floatCommand, pttCommand, RECORDERS } from "./ptt.js";
 import * as desktop from "./desktop.js";
+import { readSelection } from "./selection.js";
 import { hasBin } from "./platform.js";
 import { privateTmp } from "./private-tmp.js";
 import { redact, redactDeep } from "./redact.js";
@@ -1108,6 +1109,18 @@ const ptt = createPtt({
     const two = (n: number) => String(n).padStart(2, "0");
     const name = `screen-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.png`;
     return desktop.captureFront(path.join(DOCS_DIR, "uploads"), name);
+  },
+  selected: async () => {
+    if (!loadPrefs(DATA_DIR).pttLooks) return null;
+    const got = await readSelection({ env: process.env, has: hasBin });
+    if (!got) return null;
+    const dir = path.join(DOCS_DIR, "uploads");
+    fs.mkdirSync(dir, { recursive: true });
+    // One file, replaced each time: a highlight is of the moment, and a
+    // folder of old ones would be a diary of everything ever selected.
+    const file = path.join(dir, "selected-text.txt");
+    fs.writeFileSync(file, got.text, { mode: 0o600 });
+    return { file, cut: got.cut };
   },
   send: (message, spoken) => {
     broadcast("ptt_heard", { text: spoken, looked: message !== spoken });

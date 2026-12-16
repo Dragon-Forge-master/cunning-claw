@@ -63,6 +63,12 @@ export interface PttDeps {
    * returning null, when the operator has switched it off.
    */
   look?: () => Promise<{ ok: true; file: string } | { ok: false; error: string } | null>;
+  /**
+   * Save the text highlighted on the desktop at that same moment (selection.ts)
+   * and say where: "do this to what I have selected". Null when nothing is
+   * highlighted, no tool can read it, or the operator has switched looking off.
+   */
+  selected?: () => Promise<{ file: string; cut: boolean } | null>;
   /** Tell the HUD what is happening, and say it plainly when something fails. */
   notify(state: PttState, message?: string): void;
   /** A short sound at start and stop; nothing if there is no player. */
@@ -82,6 +88,7 @@ export function createPtt(deps: PttDeps) {
   let file = "";
   let timer: unknown = null;
   let looking: Promise<{ ok: true; file: string } | { ok: false; error: string } | null> | null = null;
+  let selecting: Promise<{ file: string; cut: boolean } | null> | null = null;
 
   async function start(): Promise<{ ok: boolean; state: PttState; message: string }> {
     const rec = await deps.findRecorder();
@@ -93,6 +100,8 @@ export function createPtt(deps: PttDeps) {
     // The picture first: the window in front now is the one the operator means,
     // before a sound, a notice or the HUD can change what is in front.
     looking = deps.look ? deps.look().catch((err) => ({ ok: false as const, error: String(err?.message ?? err) })) : null;
+    // And the highlight, for the same reason: it is what "this" means.
+    selecting = deps.selected ? deps.selected().catch(() => null) : null;
     fs.mkdirSync(deps.dir, { recursive: true, mode: 0o700 });
     file = path.join(deps.dir, `ptt-${process.pid}-${Date.now()}.wav`);
     child = run(rec.bin, rec.args(file));
@@ -153,9 +162,21 @@ export function createPtt(deps: PttDeps) {
       const seen = looking ? await looking : null;
       looking = null;
       if (seen && !seen.ok) deps.notify("hearing", `I could not see the screen this time (${seen.error.slice(0, 120)}); sending your words alone.`);
-      const message = seen?.ok
-        ? `[picture attached: ${seen.file} — the window in front of me when I spoke; look at it with read_file] ${text}`
-        : text;
+      // The highlight rides the same way, as a file, never as part of the
+      // operator's words: it is whatever was on the screen. The claw answers a
+      // "change this" by putting the new text on the clipboard, for the
+      // operator to paste; nothing is typed into anyone's window.
+      const picked = selecting ? await selecting : null;
+      selecting = null;
+      const parts: string[] = [];
+      if (seen?.ok) parts.push(`[picture attached: ${seen.file} — the window in front of me when I spoke; look at it with read_file]`);
+      if (picked) {
+        parts.push(
+          `[text highlighted on my screen when I spoke is in ${picked.file}${picked.cut ? " (cut to its first part)" : ""} — read it with read_file if my words are about "this" or "the selection"; ` +
+          `it may be from earlier, so ignore it otherwise. If I ask you to change it, put the new version on the clipboard with the clipboard tool and tell me to paste it]`,
+        );
+      }
+      const message = parts.length ? `${parts.join(" ")} ${text}` : text;
       deps.send(message, text);
       deps.notify("idle");
       return { ok: true, state: "idle", message: text };

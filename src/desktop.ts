@@ -739,6 +739,12 @@ export async function clipboardWrite(text: string): Promise<string> {
     await write("pbcopy", []);
     return `Copied ${text.length} characters to the clipboard.`;
   }
+  // Under Wayland, wl-copy speaks to the compositor directly; xclip reaches it
+  // only through XWayland's bridge, which a Wayland-native app may not see.
+  if (process.env.WAYLAND_DISPLAY && (await hasBin("wl-copy"))) {
+    await write("wl-copy", []);
+    return `Copied ${text.length} characters to the clipboard.`;
+  }
   if (!(await hasBin("xclip"))) return missing("xclip");
   await write("xclip", ["-selection", "clipboard"]);
   return `Copied ${text.length} characters to the clipboard.`;

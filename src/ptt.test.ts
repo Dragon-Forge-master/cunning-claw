@@ -154,3 +154,25 @@ test("the floating window's command opens the compact view as an app window on t
   const { floatCommand } = await import("./ptt.js");
   assert.equal(floatCommand("google-chrome", 3900), "google-chrome --app=http://127.0.0.1:3900/?compact --window-size=460,780");
 });
+
+test("ptt selection: highlighted text rides as a file the claw reads, never inside the operator's words, with the clipboard as the way back", async () => {
+  const sent: string[] = [];
+  const r = rig({
+    selected: async () => ({ file: "/home/chris/Documents/CunningClaw/uploads/selected-text.txt", cut: false }),
+    look: async () => ({ ok: true, file: "/home/chris/Documents/CunningClaw/uploads/screen-1.png" }),
+    heard: { text: "Make this more polite.", silent: false },
+    send: (m) => sent.push(m),
+  });
+  await r.ptt.toggle();
+  await r.ptt.toggle();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /^\[picture attached: .*screen-1\.png[^\]]*\] \[text highlighted on my screen when I spoke is in .*selected-text\.txt — read it with read_file/);
+  assert.match(sent[0], /it may be from earlier, so ignore it otherwise/);
+  assert.match(sent[0], /put the new version on the clipboard with the clipboard tool and tell me to paste it\] Make this more polite\.$/);
+  // Nothing highlighted: no mention of a selection at all.
+  const plain: string[] = [];
+  const none = rig({ selected: async () => null, send: (m) => plain.push(m) });
+  await none.ptt.toggle();
+  await none.ptt.toggle();
+  assert.deepEqual(plain, ["What's on my calendar today?"]);
+});
