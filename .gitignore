@@ -59,6 +59,8 @@ workspace/skills/dxf/scripts/
 workspace/skills/.venv-cad/
 workspace/skills/*/LESSONS.md
 workspace/scratch/
+# Awen forge_scene outputs (stills, turntables, galleries) — per-install, never tracked.
+workspace/scenes/
 .claude/worktrees/
 
 # A separate project the claw cloned here on 9 Oct; not part of this repo.

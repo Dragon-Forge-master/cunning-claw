@@ -117,6 +117,11 @@ const INSTALL: Record<string, Partial<Record<Host, string>>> = {
     darwin: "brew install tesseract",
     win32: "winget install UB-Mannheim.TesseractOCR",
   },
+  blender: {
+    linux: "Install Blender from blender.org (or your distro's blender package) and put it on PATH.",
+    darwin: "Install Blender from blender.org, or: brew install --cask blender",
+    win32: "Install Blender from blender.org, or: winget install BlenderFoundation.Blender",
+  },
 };
 
 export function installHint(tool: string, forHost: Host = host()): string | undefined {

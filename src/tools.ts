@@ -25,6 +25,7 @@ import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
+import { planForgeScene, runForgeScene } from "./awen.js";
 import { collapseHome, expandHome, isSensitivePath } from "./paths.js";
 import { grepFiles, globFiles, planEdit, commitEdit, readTodos, writeTodos, formatTodos, numberLines, resolveWorkPath, listLocalRepos } from "./coding.js";
 import { openPreview, closePreview, reloadPreview, servePath, parseNavigableUrl } from "./preview.js";
@@ -1504,6 +1505,23 @@ export const toolDefinitions: Anthropic.Tool[] = [
         prompt: { type: "string", description: "What to paint, in plain words" },
       },
       required: ["prompt"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "forge_scene",
+    description:
+      "Awen: original 3D scene → workspace/scenes/ + viewport. Blender or soft (ffmpeg). " +
+      "Refuses franchise briefs. Asks for Blender/film. Not CAD or generate_image.",
+    input_schema: {
+      type: "object",
+      properties: {
+        brief: { type: "string", description: "What to forge" },
+        recipe: { type: "string", description: "forge-ring (default)" },
+        film: { type: "boolean", description: "Turntable (asks)" },
+        engine: { type: "string", enum: ["auto", "soft", "blender"] },
+      },
+      required: ["brief"],
       additionalProperties: false,
     },
   },
@@ -3784,6 +3802,40 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       }
       case "generate_image": {
         const r = await generateImage(String(input.prompt ?? ""));
+        return r.message;
+      }
+      case "forge_scene": {
+        const brief = String(input.brief ?? "");
+        const film = Boolean(input.film);
+        const engine = (input.engine as "auto" | "soft" | "blender" | undefined) ?? "auto";
+        const planned = await planForgeScene({
+          brief,
+          recipe: input.recipe ? String(input.recipe) : undefined,
+          film,
+          engine,
+        });
+        if (!planned.ok) return planned.message;
+        if (planned.needsCard) {
+          const ok = await ctx.requestApproval(
+            planned.cardSummary ?? "Forge a 3D scene",
+            planned.cardDetail ?? brief,
+          );
+          if (!ok) return "The operator declined the forge. Nothing was rendered.";
+        }
+        const r = await runForgeScene({
+          brief,
+          recipe: input.recipe ? String(input.recipe) : undefined,
+          film,
+          engine,
+        });
+        if (!r.ok) return r.message;
+        if (r.dir) {
+          const served = servePath(r.dir);
+          if (served.ok) {
+            ctx.emit("preview", { action: "open", open: true, url: served.url });
+            return `${r.message}\n\nViewport open: ${served.url}`;
+          }
+        }
         return r.message;
       }
       default:
