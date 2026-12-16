@@ -376,9 +376,9 @@ the screen, and a card can say which button in which app.
 
 1. Install it yourself, so its version is yours to choose: `npm install -g agent-desktop`,
    then `agent-desktop status` says what your desktop still needs.
-2. Tell the claw: *add this connector*, with
-   `{ "mcpServers": { "agent-desktop": { "command": "agent-desktop", "args": ["mcp"] } } }`
-   (or paste it into `~/.config/cunningclaw/mcp.json`). Adding a connector asks, as always.
+2. Press **CONNECT** on the HUD and choose **Desktop apps** (under Automation). On a version
+   before 0.7.0, tell the claw *add this connector* with
+   `{ "mcpServers": { "agent-desktop": { "command": "agent-desktop", "args": ["mcp"] } } }`.
 
 It can act without moving the pointer or bringing a window forward, so the claw holds it to
 rules of its own, whatever name you add it under (`src/agent-desktop.ts`, each with a test):
@@ -403,7 +403,7 @@ Checked against agent-desktop 1.4.1's 75 tools, and run for real on an X11 deskt
 screen with GNOME Calculator): he ringed the 7 button exactly; and asked to press 7, +, 2, =,
 each press raised a card naming the button, and the display read 7 after the first. The
 sandbox tools were refused, and a key press aimed at WhatsApp raised its card. Not yet tried
-under Wayland or on Windows. It joins the built-in connector list at the next release.
+under Wayland or on Windows.
 
 ### Awen: scenes you can look at
 

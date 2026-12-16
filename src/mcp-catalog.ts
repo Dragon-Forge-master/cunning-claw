@@ -273,6 +273,20 @@ export const MCP_CATALOGUE: CatalogueEntry[] = [
   // work because src/mcp.ts spawns stdio servers with cwd = ROOT; no tokenEnv
   // because nothing here signs in — adar reads GEMINI_API_KEY from the env it
   // inherits, same as the rest of the process.
+  // Desktop apps by their buttons and fields, read from the accessibility tree
+  // (AT-SPI, UI Automation, AX) rather than screen coordinates, which is what
+  // works under Wayland. Vercel Labs, Apache-2.0. The operator installs the
+  // program themselves (npm install -g agent-desktop), so its version is
+  // theirs to choose and nothing is fetched at connect. The claw holds it to
+  // rules of its own, whatever it is called (src/agent-desktop.ts).
+  stdio(
+    "agent-desktop",
+    "Desktop apps",
+    "Works any app by its buttons and fields — install agent-desktop first",
+    "Automate",
+    "agent-desktop",
+    ["mcp"],
+  ),
   stdio(
     "adar",
     "Adar",
