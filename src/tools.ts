@@ -20,6 +20,7 @@ import { gateUnloadedCall, keepLoaded, loadToolsResult } from "./tool-diet.js";
 import * as tax from "./tax.js";
 import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, isShellWindow, opensALauncher, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive, trustedActive } from "./consequence.js";
 import { trustedPath } from "./trusted.js";
+import { isAgentDesktopTool, isSnapshotLike, judgeDesktopCall, rememberSnapshot } from "./agent-desktop.js";
 import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
@@ -3724,6 +3725,29 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           const unloaded = gateUnloadedCall(name, known, mcp.schemaArgHint(known?.inputSchema));
           if (unloaded) return unloaded;
           if (known) keepLoaded([known.localName]);
+          // agent-desktop works any app by its buttons, silently and in the
+          // background, so it has rules of its own (src/agent-desktop.ts):
+          // judged by the app and the control each action is aimed at.
+          if (known && isAgentDesktopTool(known, mcp.listMcpTools())) {
+            const verdict = judgeDesktopCall(known.remoteName, input, {
+              isMessenger: isMessengerWindow,
+              isShell: isShellWindow,
+              clickNeedsApproval: (label) => browserNeedsApproval("click", label),
+              grant: taskGrantActive,
+              focusedTitle: await desktop.activeWindowName().catch(() => null),
+            });
+            if (verdict.kind === "refuse") return verdict.message;
+            if (verdict.kind === "ask") {
+              const detail = `${cardArgs(input)}\n\n${verdict.note}`;
+              const ok = verdict.always
+                ? await ctx.requestApproval(verdict.summary, detail)
+                : await gate(ctx, { tool: name, match: JSON.stringify(input ?? {}) }, verdict.summary, detail);
+              if (!ok) return "The user declined the desktop action. Nothing was pressed or typed.";
+            }
+            const out = await mcp.callTool(name, input);
+            if (isSnapshotLike(known.remoteName)) rememberSnapshot(out);
+            return out;
+          }
           // The consent guard runs before the ordinary card, and its card is
           // not optional: a marketing send asks even if the operator once
           // listed the tool as safe, because the count and basis on the card

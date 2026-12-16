@@ -366,6 +366,37 @@ needs a recorder (`pw-record`, from `pipewire-bin`, or `arecord`) and local ears
 (`setup-ears.sh`). The command uses the claw's own token from `.env`, which the sandbox hides, so
 the claw cannot switch its own microphone on.
 
+### Working any app by its buttons (agent-desktop)
+
+His own desktop hands click by screen position with `xdotool`, which does not work under
+Wayland, Ubuntu 24.04's default. [agent-desktop](https://github.com/vercel-labs/agent-desktop)
+(Vercel Labs, Apache-2.0) reads an app's buttons and fields by name from the accessibility
+tree, on Linux, Windows and Mac, so he can press "Save" in LibreOffice rather than a point on
+the screen, and a card can say which button in which app.
+
+1. Install it yourself, so its version is yours to choose: `npm install -g agent-desktop`,
+   then `agent-desktop status` says what your desktop still needs.
+2. Tell the claw: *add this connector*, with
+   `{ "mcpServers": { "agent-desktop": { "command": "agent-desktop", "args": ["mcp"] } } }`
+   (or paste it into `~/.config/cunningclaw/mcp.json`). Adding a connector asks, as always.
+
+It can act without moving the pointer or bringing a window forward, so the claw holds it to
+rules of its own, whatever name you add it under (`src/agent-desktop.ts`, each with a test):
+
+- Its `sandbox`, `batch` and `trace` tools are refused: they run commands of their own, which
+  would go round the claw's sandbox and cards.
+- In a messenger, mail or terminal window every action asks, whatever grant is live, and keys
+  sent to an app in the background are judged by that app.
+- A button whose name commits (Send, Pay, Delete) asks every time; an ordinary one rides
+  "Allow for this task" and trusted mode; one he has no record of asks.
+- A password field is never typed into, set, cleared or read.
+- Looking (snapshots, lists, a screenshot) is free, and what it reads is outside content.
+
+Checked against agent-desktop 1.4.1's 75 tools, and run for real on a machine with no desktop:
+the status read ran, the sandbox tools were refused, and a key press aimed at WhatsApp raised
+its card. Not yet tried on a real desktop session. It joins the built-in connector list at the
+next release.
+
 ### Trusted mode
 
 **TRUSTED** on the HUD's button row is a standing "stop asking me about ordinary work". With it
