@@ -25,7 +25,7 @@ import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
-import { planForgeScene, runForgeScene } from "./awen.js";
+import { forgeRenderAvailable, planForgeScene, runForgeScene } from "./awen.js";
 import { collapseHome, expandHome, isSensitivePath } from "./paths.js";
 import { grepFiles, globFiles, planEdit, commitEdit, readTodos, writeTodos, formatTodos, numberLines, resolveWorkPath, listLocalRepos } from "./coding.js";
 import { openPreview, closePreview, reloadPreview, servePath, parseNavigableUrl } from "./preview.js";
@@ -1509,23 +1509,6 @@ export const toolDefinitions: Anthropic.Tool[] = [
     },
   },
   {
-    name: "forge_scene",
-    description:
-      "Awen: original 3D scene → workspace/scenes/ + viewport. Blender or soft (ffmpeg). " +
-      "Refuses franchise briefs. Asks for Blender/film. Not CAD or generate_image.",
-    input_schema: {
-      type: "object",
-      properties: {
-        brief: { type: "string", description: "What to forge" },
-        recipe: { type: "string", description: "forge-ring (default)" },
-        film: { type: "boolean", description: "Turntable (asks)" },
-        engine: { type: "string", enum: ["auto", "soft", "blender"] },
-      },
-      required: ["brief"],
-      additionalProperties: false,
-    },
-  },
-  {
     name: "receipt_file",
     description:
       "File a photo of a receipt (JPEG/PNG on disk — a [file attached: …] upload, or a Telegram photo) into the receipts ledger: " +
@@ -1670,6 +1653,43 @@ export function syncShowWhereTool(tools: { serverId: string; remoteName: string 
   const want = tools.some((t) => isAgentDesktopTool(t, tools));
   const at = toolDefinitions.indexOf(SHOW_WHERE_TOOL);
   if (want && at < 0) toolDefinitions.push(SHOW_WHERE_TOOL);
+  if (!want && at >= 0) toolDefinitions.splice(at, 1);
+  return want;
+}
+
+/**
+ * Awen — forge an original 3D scene onto the glass. Soft path needs ffmpeg;
+ * hard path needs Blender. The schema stays off the roster until one of those
+ * is present (same posture as X_ACCOUNT_TOOL and SHOW_WHERE_TOOL): the diet
+ * budget in tool-diet.ts has no spare room for a craft tool that cannot run.
+ */
+export const FORGE_SCENE_TOOL: Anthropic.Tool = {
+  name: "forge_scene",
+  description:
+    "Awen: original 3D scene → workspace/scenes/ + viewport. Blender or soft (ffmpeg). " +
+    "Refuses franchise briefs. Asks for Blender/film. Not CAD or generate_image.",
+  input_schema: {
+    type: "object",
+    properties: {
+      brief: { type: "string", description: "What to forge" },
+      recipe: { type: "string", description: "forge-ring (default)" },
+      film: { type: "boolean", description: "Turntable (asks)" },
+      engine: { type: "string", enum: ["auto", "soft", "blender"] },
+    },
+    required: ["brief"],
+    additionalProperties: false,
+  },
+};
+
+/**
+ * Offer forge_scene exactly while a render path exists. Run before each
+ * request's tool list is built (agent.ts). Pass ffmpeg/blender to stand in
+ * for the probe in tests.
+ */
+export function syncForgeSceneTool(opts?: { ffmpeg?: boolean; blender?: boolean }): boolean {
+  const want = forgeRenderAvailable(opts);
+  const at = toolDefinitions.indexOf(FORGE_SCENE_TOOL);
+  if (want && at < 0) toolDefinitions.push(FORGE_SCENE_TOOL);
   if (!want && at >= 0) toolDefinitions.splice(at, 1);
   return want;
 }

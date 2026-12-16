@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { toolDefinitions as mcpDefinitions, type McpTool } from "./mcp.js";
-import { toolDefinitions as builtins } from "./tools.js";
+import { syncForgeSceneTool, toolDefinitions as builtins } from "./tools.js";
 import {
   TOOL_DIET_DEFAULTS,
   assembleTools,
@@ -90,6 +90,8 @@ test("switched off, every schema goes, however many there are", () => {
 
 test("150 MCP tools: none sent unasked, every server on the roster, schemas cut by well over three quarters", () => {
   resetDietForTests();
+  // forge_scene is opt-in (syncForgeSceneTool); another file may have left it on.
+  syncForgeSceneTool({ ffmpeg: false, blender: false });
   const all = syntheticRoster();
   beginTurn("what is the time?");
   const { tools, roster } = assembleTools(BUILTINS, all, mcpDefinitions, true, ON);
@@ -99,10 +101,7 @@ test("150 MCP tools: none sent unasked, every server on the roster, schemas cut 
   const s = dietStatus();
   assert.equal(s.mcpTotal, 150);
   assert.equal(s.mcpSent, 0);
-  // Builtins alone sat at ~0.2497 of full-with-MCP before forge_scene; a real
-  // new craft tool cannot fit under 0.25. The guard is still "about three
-  // quarters gone" — 0.26 leaves a little room without letting the diet rot.
-  assert.ok(s.schemaTokens + s.rosterTokens < s.fullSchemaTokens * 0.26,
+  assert.ok(s.schemaTokens + s.rosterTokens < s.fullSchemaTokens * 0.25,
     `diet ${s.schemaTokens}+${s.rosterTokens} vs full ${s.fullSchemaTokens}`);
   assert.match(s.text, /without the diet/);
 });

@@ -15,7 +15,7 @@ import {
   softRenderForgeRing,
   writeGallery,
 } from "./awen.js";
-import { toolDefinitions, executeTool, type ToolContext } from "./tools.js";
+import { toolDefinitions, executeTool, syncForgeSceneTool, type ToolContext } from "./tools.js";
 
 function ctx(over: Partial<ToolContext> = {}): ToolContext {
   return {
@@ -157,8 +157,17 @@ test("findBlender returns null when nothing is installed", async () => {
   assert.equal(await findBlender(async () => false), null);
 });
 
-test("forge_scene is on the roster and refuses a franchise through the tool", async () => {
+test("forge_scene joins the roster only when a render path exists", () => {
+  assert.equal(syncForgeSceneTool({ ffmpeg: false, blender: false }), false);
+  assert.ok(!toolDefinitions.some((t) => t.name === "forge_scene"));
+  assert.equal(syncForgeSceneTool({ ffmpeg: true, blender: false }), true);
   assert.ok(toolDefinitions.some((t) => t.name === "forge_scene"));
+  assert.equal(syncForgeSceneTool({ ffmpeg: false, blender: true }), true);
+  // Leave it off so the diet budget test is not poisoned by this file's order.
+  assert.equal(syncForgeSceneTool({ ffmpeg: false, blender: false }), false);
+});
+
+test("forge_scene refuses a franchise through the tool", async () => {
   const out = await executeTool(
     "forge_scene",
     { brief: "the Death Star, full scale", engine: "soft" },

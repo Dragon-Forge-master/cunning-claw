@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -141,6 +141,29 @@ const BLENDER_CANDIDATES = [
   "/Applications/Blender.app/Contents/MacOS/Blender",
 ];
 
+/** Sync PATH probe — for the roster gate, which must not be async. */
+function binOnPath(bin: string): boolean {
+  try {
+    execFileSync(host() === "win32" ? "where" : "which", [bin], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sync Blender find for syncForgeSceneTool; same candidates as findBlender. */
+export function findBlenderSync(): string | null {
+  for (const c of BLENDER_CANDIDATES) {
+    if (c.includes("/") || c.endsWith("Blender")) {
+      if (fs.existsSync(c)) return c;
+      continue;
+    }
+    if (binOnPath(c)) return c;
+  }
+  if (host() === "win32" && binOnPath("blender")) return "blender";
+  return null;
+}
+
 export async function findBlender(
   probe: (bin: string) => Promise<boolean> = hasBin,
 ): Promise<string | null> {
@@ -154,6 +177,17 @@ export async function findBlender(
   // Windows: Blender often lands under Program Files; PATH "blender" is enough.
   if (host() === "win32" && (await probe("blender"))) return "blender";
   return null;
+}
+
+/**
+ * Whether a render path exists. Soft needs ffmpeg; hard needs Blender.
+ * Used by syncForgeSceneTool so the schema stays off the roster until the
+ * claw can actually forge (roster budget, tool-diet.ts).
+ */
+export function forgeRenderAvailable(opts?: { ffmpeg?: boolean; blender?: boolean }): boolean {
+  const ffmpeg = opts?.ffmpeg ?? binOnPath("ffmpeg");
+  const blender = opts?.blender ?? Boolean(findBlenderSync());
+  return ffmpeg || blender;
 }
 
 export function blenderInstallHint(): string {

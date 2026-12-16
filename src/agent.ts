@@ -5,7 +5,7 @@ import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { addressed, config, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { memorySnapshot } from "./memory.js";
-import { executeTool, setPracticeSimulator, syncShowWhereTool, toolDefinitions, type ToolContext } from "./tools.js";
+import { executeTool, setPracticeSimulator, syncForgeSceneTool, syncShowWhereTool, toolDefinitions, type ToolContext } from "./tools.js";
 import { enforceGuard, requiresTrustedBrain, isTrustedBrain, historyIsTainted, isUntrustedToolCall, suggestCheapBrain, suggestCapableBrain } from "./routing.js";
 import { containsSecret, redactDeep, isCleanBase64, isSecretReply } from "./redact.js";
 import { clearTaskGrant, trustedActive } from "./consequence.js";
@@ -743,6 +743,8 @@ export function resetHistory(): void {
 function toolsForCall(includeMcp: boolean): Anthropic.Tool[] {
   // show_where exists only while the agent-desktop connector does (tools.ts).
   syncShowWhereTool();
+  // forge_scene exists only while ffmpeg or Blender does (tools.ts).
+  syncForgeSceneTool();
   const picked = diet.assembleTools(toolDefinitions as Anthropic.Tool[], listMcpTools(), mcpToolDefinitions, includeMcp);
   dietRoster = picked.roster;
   return picked.tools;
