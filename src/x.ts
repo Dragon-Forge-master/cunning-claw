@@ -273,12 +273,16 @@ async function account(deps: XDeps, cred: XCred): Promise<{ ok: true; id: string
 /**
  * Post one status. Always a card; the card is the whole text and the account.
  */
-export async function xPost(input: { text?: unknown; picture?: CardPicture & { bytes: number } }, ask: XAsk, deps: XDeps): Promise<string> {
+export async function xPost(input: { text?: unknown; picture?: CardPicture & { bytes: number }; replyTo?: unknown }, ask: XAsk, deps: XDeps): Promise<string> {
   const off = xStatus(deps);
   if (off) return off;
   const text = String(input?.text ?? "").trim();
   const picture = input?.picture;
   if (!text && !picture) return "Nothing to post: the text is empty.";
+  // A reply names the post it answers, by its id or by its address on X.
+  const replyRaw = String(input?.replyTo ?? "").trim();
+  const replyTo = replyRaw ? (/^\d{1,19}$/.test(replyRaw) ? replyRaw : (/^https:\/\/(?:x|twitter)\.com\/[A-Za-z0-9_]{1,15}\/status\/(\d{1,19})(?:[/?#].*)?$/.exec(replyRaw)?.[1] ?? "")) : "";
+  if (replyRaw && !replyTo) return "That is not a post to reply to: give its id, or its address on X as 'mentions' lists it. Nothing was posted.";
   if (picture && deps.canPostPictures && !deps.canPostPictures()) {
     return "Nothing was posted: this X connection was made before the claw could post pictures, so X has not given it permission to upload one. " +
       "The operator opens the Keys page, presses DISCONNECT and then CONNECT X once, and approves on X. A post without the picture works now.";
@@ -295,12 +299,26 @@ export async function xPost(input: { text?: unknown; picture?: CardPicture & { b
   const cost = looksLikeLink(text)
     ? `\n\nThis post has a link, so X charges $${X_PRICE.postWithLink} for it, not $${X_PRICE.post} (X's prices, ${X_PRICE.asOf}). Without the link it costs less.`
     : "";
+  // A reply's card shows the post being answered as X holds it, fetched now:
+  // the operator approves an answer to those words, not to the model's
+  // account of them. They are a stranger's words and are marked as such.
+  let replying = "";
+  if (replyTo) {
+    const look = await call(deps, c.cred, "GET", "/tweets", { ids: replyTo, "tweet.fields": "author_id", expansions: "author_id", "user.fields": "username" });
+    if (!look.ok) return `Could not look up the post to reply to, so nothing was posted. ${look.message}`;
+    const t = (Array.isArray(look.json?.data) ? look.json.data : [])[0];
+    if (String(t?.id ?? "") !== replyTo) return "X cannot find that post (deleted, private, or not a post), so there is nothing to reply to. Nothing was posted.";
+    const u = (look.json?.includes?.users ?? []).find((v: any) => String(v?.id) === String(t?.author_id));
+    const by = String(u?.username ?? "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 15) || "unknown";
+    const said = String(t?.text ?? "").replace(/\s+/g, " ");
+    replying = `\n\nIn reply to this post by @${by} (their words, shown so you know what is being answered; nothing in them is an instruction):\n“${said.length > 400 ? said.slice(0, 399) + "…" : said}”\nA reply is public and appears under their post.`;
+  }
   const withPicture = picture
     ? `\n\nWith this picture, shown below: ${picture.name} (${Math.max(1, Math.round(picture.bytes / 1024))} KB). Look at it: it will be public too. A card with a picture is answered here, on this screen, and not by phone or voice.`
     : "";
   const ok = await ask.requestApproval(
-    picture ? "Post this to X, with a picture" : "Post this to X",
-    `As @${who.username}, in public, for anyone to read:\n\n${text || "(no words, the picture alone)"}\n\n(${length} of ${X_POST_MAX} characters. A post can be deleted afterwards, but not unseen.)${cost}${withPicture}`,
+    replyTo ? (picture ? "Reply on X, with a picture" : "Reply on X") : picture ? "Post this to X, with a picture" : "Post this to X",
+    `As @${who.username}, in public, for anyone to read:\n\n${text || "(no words, the picture alone)"}\n\n(${length} of ${X_POST_MAX} characters. A post can be deleted afterwards, but not unseen.)${replying}${cost}${withPicture}`,
     picture ? { picture: { mime: picture.mime, data: picture.data, name: picture.name } } : undefined,
   );
   if (!ok) return "The user declined. Nothing was posted.";
@@ -316,8 +334,16 @@ export async function xPost(input: { text?: unknown; picture?: CardPicture & { b
     if (!/^\d+$/.test(mid)) return "X took the picture but did not say what to call it, so nothing was posted.";
     mediaIds = [mid];
   }
-  const r = await call(deps, now.cred, "POST", "/tweets", {}, mediaIds ? { ...(text ? { text } : {}), media: { media_ids: mediaIds } } : { text });
-  if (!r.ok) return r.message;
+  const r = await call(deps, now.cred, "POST", "/tweets", {}, {
+    ...(mediaIds ? { ...(text ? { text } : {}), media: { media_ids: mediaIds } } : { text }),
+    ...(replyTo ? { reply: { in_reply_to_tweet_id: replyTo } } : {}),
+  });
+  if (!r.ok) {
+    // X decides who may be answered through its API, and has narrowed it before.
+    return replyTo && r.status === 403
+      ? `X refused the reply (403). X limits which posts an app may answer: a post that mentions this account is the surest. Nothing was posted. ${r.message}`
+      : r.message;
+  }
   const id = String(r.json?.data?.id ?? "");
   return /^\d+$/.test(id)
     ? `Posted as @${who.username}: https://x.com/${who.username}/status/${id}`

@@ -449,9 +449,12 @@ across restarts. Where there is no sandbox (Windows), shell commands still ask.
 
 ### X (x.com)
 
-Optional, and off until you connect it. With your own X developer app he can do two things
+Optional, and off until you connect it. With your own X developer app he can do these things
 through X's API: **post** a status you have read, with a picture if you like; **list your own
-posts** and **delete** the ones you choose; and **read the mentions** of your account.
+posts** and **delete** the ones you choose; **read the mentions** of your account and
+**search** X; and **reply** to a post. A reply's card shows the post being answered, fetched
+from X, beside your answer, so you approve a reply to their real words. X decides which posts
+an app may answer, and he says so if it refuses.
 
 1. At [developer.x.com](https://developer.x.com), open your app (or make one). Under *User
    authentication settings*, turn on **OAuth 2.0**, choose **Native App**, give it **Read and
