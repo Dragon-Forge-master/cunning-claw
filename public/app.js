@@ -2,6 +2,11 @@
 
 const $ = (id) => document.getElementById(id);
 const chatLog = $("chat-log");
+// The floating window (?compact): the conversation, the cards, the message
+// box, and nothing else but STOP and TRUSTED. Opened beside other work by the
+// desktop shortcut the Keys page gives, Sky-style; the full HUD is one click
+// away in the browser it lives in. Styling only: every control still exists.
+if (new URLSearchParams(location.search).has("compact")) document.body.classList.add("compact");
 const stateLabel = $("state-label");
 
 let state = "STANDBY"; // STANDBY | THINKING | SPEAKING | LISTENING
@@ -998,7 +1003,8 @@ es.addEventListener("ptt", (e) => {
 });
 es.addEventListener("ptt_heard", (e) => {
   const { text } = sseData(e);
-  if (typeof text === "string" && text) addMsg("user", `🎙 ${text}`);
+  const { looked } = sseData(e);
+  if (typeof text === "string" && text) addMsg("user", `🎙 ${text}${looked === true ? "  (with the window in front)" : ""}`);
 });
 
 es.addEventListener("turn_start", (e) => {

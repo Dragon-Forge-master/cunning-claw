@@ -55,8 +55,14 @@ export interface PttDeps {
   dir: string;
   /** Whisper: the clip's bytes in, the words out. */
   hear(wav: Buffer): Promise<{ text: string; silent: boolean }>;
-  /** The words, in as the operator's message. */
-  send(text: string): void;
+  /** The message, and the words alone (for the HUD to show as spoken). */
+  send(message: string, spoken: string): void;
+  /**
+   * Photograph the window in front, the moment the hotkey is pressed (the
+   * operator's "look at what I am looking at", as Sky does). Absent, or
+   * returning null, when the operator has switched it off.
+   */
+  look?: () => Promise<{ ok: true; file: string } | { ok: false; error: string } | null>;
   /** Tell the HUD what is happening, and say it plainly when something fails. */
   notify(state: PttState, message?: string): void;
   /** A short sound at start and stop; nothing if there is no player. */
@@ -75,6 +81,7 @@ export function createPtt(deps: PttDeps) {
   let child: ChildProcess | null = null;
   let file = "";
   let timer: unknown = null;
+  let looking: Promise<{ ok: true; file: string } | { ok: false; error: string } | null> | null = null;
 
   async function start(): Promise<{ ok: boolean; state: PttState; message: string }> {
     const rec = await deps.findRecorder();
@@ -83,6 +90,9 @@ export function createPtt(deps: PttDeps) {
       deps.notify("idle", message);
       return { ok: false, state, message };
     }
+    // The picture first: the window in front now is the one the operator means,
+    // before a sound, a notice or the HUD can change what is in front.
+    looking = deps.look ? deps.look().catch((err) => ({ ok: false as const, error: String(err?.message ?? err) })) : null;
     fs.mkdirSync(deps.dir, { recursive: true, mode: 0o700 });
     file = path.join(deps.dir, `ptt-${process.pid}-${Date.now()}.wav`);
     child = run(rec.bin, rec.args(file));
@@ -136,7 +146,17 @@ export function createPtt(deps: PttDeps) {
         deps.notify("idle", "I heard nothing but silence. Nothing was sent.");
         return { ok: false, state: "idle", message: "silent" };
       }
-      deps.send(text);
+      // The picture rides as an attachment the claw opens with read_file, which
+      // treats it as outside content. The window's title is not put in the
+      // message: a web page sets its own title, and the operator's words are
+      // the one thing in a message that is not fenced.
+      const seen = looking ? await looking : null;
+      looking = null;
+      if (seen && !seen.ok) deps.notify("hearing", `I could not see the screen this time (${seen.error.slice(0, 120)}); sending your words alone.`);
+      const message = seen?.ok
+        ? `[picture attached: ${seen.file} — the window in front of me when I spoke; look at it with read_file] ${text}`
+        : text;
+      deps.send(message, text);
       deps.notify("idle");
       return { ok: true, state: "idle", message: text };
     } catch (err: any) {
@@ -170,4 +190,16 @@ export function createPtt(deps: PttDeps) {
 export function pttCommand(nodeBin: string, root: string, homeRoot: string, port: number): string {
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   return `${q(nodeBin)} ${q(path.join(root, "bin", "ptt.mjs"))} ${q(homeRoot)} ${port}`;
+}
+
+/** Browsers that open a page as a window of its own (--app), in the order looked for. */
+export const APP_BROWSERS = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"];
+
+/**
+ * The command for a second shortcut: the HUD's compact view (?compact) as a
+ * small window of its own, to sit beside other work. The browser opens it
+ * with its own cookies, so it is the browser the HUD is already open in.
+ */
+export function floatCommand(browser: string, port: number): string {
+  return `${browser} --app=http://127.0.0.1:${port}/?compact --window-size=460,780`;
 }

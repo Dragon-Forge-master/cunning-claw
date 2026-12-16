@@ -111,3 +111,46 @@ test("ptt: the hotkey's command names node, the script and the claw's folder by 
   );
   assert.equal(pttCommand("/n", "/r", "/home/o'brien/claw", 3900), "'/n' '/r/bin/ptt.mjs' '/home/o'\\''brien/claw' 3900");
 });
+
+test("ptt looks: the window in front is photographed the moment the hotkey is pressed, before recording, and goes with the words as an attachment", async () => {
+  const order: string[] = [];
+  const sentPairs: [string, string][] = [];
+  const r = rig({
+    look: async () => { order.push("look"); return { ok: true, file: "/home/chris/Documents/CunningClaw/uploads/screen-1.png" }; },
+    send: (message, spoken) => sentPairs.push([message, spoken]),
+  });
+  const realSpawn = r.ptt;
+  await realSpawn.toggle();
+  order.push(`spawn:${r.spawned.length}`);
+  assert.deepEqual(order, ["look", "spawn:1"], "the picture is asked for before anything else happens");
+  await r.ptt.toggle();
+  assert.deepEqual(sentPairs, [[
+    "[picture attached: /home/chris/Documents/CunningClaw/uploads/screen-1.png — the window in front of me when I spoke; look at it with read_file] What's on my calendar today?",
+    "What's on my calendar today?",
+  ]]);
+});
+
+test("ptt looks: a failed capture sends the words alone and says so; switched off, nothing is photographed; a window's title never enters the message", async () => {
+  const sent: string[] = [];
+  const failed = rig({ look: async () => ({ ok: false, error: "no working screenshot tool" }), send: (m) => sent.push(m) });
+  await failed.ptt.toggle();
+  await failed.ptt.toggle();
+  assert.deepEqual(sent, ["What's on my calendar today?"]);
+  assert.ok(failed.notes.some((n) => /could not see the screen this time \(no working screenshot tool\); sending your words alone/.test(n.message ?? "")));
+
+  const off: string[] = [];
+  const r = rig({ look: async () => null, send: (m) => off.push(m) });
+  await r.ptt.toggle();
+  await r.ptt.toggle();
+  assert.deepEqual(off, ["What's on my calendar today?"]);
+
+  // The capture reports a file and nothing else: there is no field through
+  // which a page's title (which the page chooses) could reach the message.
+  const src = fs.readFileSync(new URL("./ptt.ts", import.meta.url), "utf-8");
+  assert.doesNotMatch(src, /seen\??\.title/);
+});
+
+test("the floating window's command opens the compact view as an app window on this claw's port", async () => {
+  const { floatCommand } = await import("./ptt.js");
+  assert.equal(floatCommand("google-chrome", 3900), "google-chrome --app=http://127.0.0.1:3900/?compact --window-size=460,780");
+});

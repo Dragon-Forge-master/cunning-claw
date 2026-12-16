@@ -220,13 +220,13 @@ async function pttPanel(list) {
   top.append(h, badge);
   const hint = document.createElement("div"); hint.className = "hint";
   hint.textContent = "Talk to him from any window: press your hotkey, speak, press it again. He hears you on this machine " +
-    "(nothing goes to Google), answers in your chat and out loud, and stops listening by himself after a minute.";
+    "(the recording never leaves it), answers in your chat and out loud, and stops listening by himself after a minute.";
   const lines = [];
   if (!st.recorder) lines.push("First: no recorder found. In a terminal: sudo apt install pipewire-bin");
   if (st.ears !== "whisper") lines.push("First: his own ears (whisper) are not set up. Run npm run doctor in a terminal; it says how.");
   lines.push("1. Open Ubuntu's Settings, then Keyboard, then View and Customise Shortcuts, then Custom Shortcuts, then +.");
   lines.push("2. Name: Talk to Cunning Claw. Command: the line below (press COPY, then paste).");
-  lines.push("3. Shortcut: press the keys you want, for example Super+Space or Ctrl+Alt+Space. Add.");
+  lines.push("3. Shortcut: press the keys you want, for example Ctrl+Alt+Space (Super+Space already switches keyboard layouts). Add.");
   const steps = document.createElement("div"); steps.className = "hint";
   for (const l of lines) { const d = document.createElement("div"); d.textContent = l; steps.append(d); }
   const addr = document.createElement("div"); addr.className = "addr";
@@ -236,6 +236,25 @@ async function pttPanel(list) {
     try { await navigator.clipboard.writeText(st.command); copy.textContent = "COPIED"; } catch { copy.textContent = "SELECT IT"; }
   });
   addr.append(code, copy);
+  // "He sees what I am looking at" (src/ptt.ts): one switch, kept with the
+  // HUD's other preferences, and saying where the picture goes.
+  let prefs = {};
+  try { prefs = await (await fetch("/api/hud-prefs")).json(); } catch { /* shown as on, the default */ }
+  const looks = document.createElement("div"); looks.className = "hint";
+  const lookBtn = document.createElement("button");
+  const paintLook = (on) => {
+    lookBtn.textContent = on ? "SHOWS THE WINDOW IN FRONT: ON" : "SHOWS THE WINDOW IN FRONT: OFF";
+    lookBtn.dataset.on = on ? "1" : "";
+  };
+  paintLook(prefs.pttLooks !== false);
+  lookBtn.addEventListener("click", async () => {
+    const out = await (await fetch("/api/hud-prefs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pttLooks: !lookBtn.dataset.on }) })).json();
+    paintLook(out.pttLooks !== false);
+  });
+  looks.textContent = "When on, pressing the hotkey also shows him a picture of the window you are looking at, so you can say " +
+    "\"what does this mean?\" or \"reply to this\". The picture goes to the AI model you chose, like any screenshot, " +
+    "and is kept in Documents/CunningClaw/uploads. Turn it off before talking over anything private. ";
+  looks.append(lookBtn);
   const entry = document.createElement("div"); entry.className = "entry";
   const tryIt = document.createElement("button"); tryIt.className = "save"; tryIt.textContent = "TRY IT NOW";
   const msg = document.createElement("div"); msg.className = "msg";
@@ -245,7 +264,26 @@ async function pttPanel(list) {
     msg.className = "msg " + (out.ok ? "ok" : "warn");
   });
   entry.append(tryIt);
-  box.append(top, hint, steps, addr, entry, msg);
+  // The floating window: the compact HUD as a small window of its own.
+  const fl = document.createElement("div"); fl.className = "hint";
+  const flHead = document.createElement("div");
+  flHead.textContent = "The floating window — a small Claw beside whatever you are doing. Add a second custom shortcut the same way " +
+    "(name: Cunning Claw window) with this command. Then, to keep it above other windows, right-click its title bar and choose Always on Top.";
+  fl.append(flHead);
+  const flAddr = document.createElement("div"); flAddr.className = "addr";
+  if (st.float) {
+    const flCode = document.createElement("code"); flCode.textContent = st.float;
+    const flCopy = document.createElement("button"); flCopy.textContent = "COPY";
+    flCopy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(st.float); flCopy.textContent = "COPIED"; } catch { flCopy.textContent = "SELECT IT"; }
+    });
+    flAddr.append(flCode, flCopy);
+  } else {
+    const none = document.createElement("div");
+    none.textContent = "No Chrome-family browser found to open it as a window of its own. With Firefox, open http://127.0.0.1:" + location.port + "/?compact in a small window instead.";
+    flAddr.append(none);
+  }
+  box.append(top, hint, looks, steps, addr, entry, msg, fl, flAddr);
   list.prepend(box);
 }
 load();

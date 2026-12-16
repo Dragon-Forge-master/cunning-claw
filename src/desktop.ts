@@ -878,3 +878,26 @@ async function setVolumeDarwin(input: { level?: number; adjust?: number; mute?: 
     return `Volume control failed: ${(err as Error).message}`;
   }
 }
+
+/**
+ * The window in front, photographed into `dir`, for push-to-talk's "look at
+ * what I am looking at" (src/ptt.ts). Taken the moment the hotkey is pressed,
+ * before anything else can take focus; downscaled like any screenshot, and
+ * checked to be a real PNG before it is offered to anyone.
+ */
+export async function captureFront(dir: string, name: string): Promise<{ ok: true; file: string } | { ok: false; error: string }> {
+  const raw = path.join(tmp(), `front-${process.pid}.png`);
+  const cap = await captureRaw(raw, "window");
+  if (!cap.ok) return cap;
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, name);
+  const final = await downscale(raw, out);
+  if (final !== out) fs.copyFileSync(final, out);
+  try { fs.unlinkSync(raw); } catch { /* already gone */ }
+  const bytes = fs.existsSync(out) ? fs.statSync(out).size : 0;
+  if (!imageSize(out) || bytes < 1024) {
+    try { fs.unlinkSync(out); } catch { /* nothing to remove */ }
+    return { ok: false, error: "the screenshot came back broken" };
+  }
+  return { ok: true, file: out };
+}

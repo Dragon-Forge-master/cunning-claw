@@ -804,3 +804,8 @@ button.ver:focus-visible, .update-panel :focus-visible, .update-ask :focus-visib
 
 /* Trusted mode on: the switch shows it in amber, so it is never on unnoticed. */
 .ctl.trusted-on { border-color: var(--amber); color: var(--amber); }
+
+/* The floating window (?compact, app.js): the conversation and little else. */
+body.compact #brain-picker, body.compact #sys-panel, body.compact #center,
+body.compact .header-controls > :not(#trusted-btn):not(#stop-btn):not(#conn-dot) { display: none !important; }
+body.compact #sys-panel + * { margin-top: 0; }

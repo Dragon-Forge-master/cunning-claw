@@ -38,9 +38,15 @@ export function normaliseVoiceSpeed(raw: unknown): number | null {
   return Math.round(n * 10) / 10;
 }
 
-export type HudPrefs = { font: HudFont; voiceSpeed: number };
+/**
+ * pttLooks: whether push-to-talk shows the claw the window in front when the
+ * hotkey is pressed (src/ptt.ts). On by default, because "it sees what I am
+ * looking at" is what the operator asked for (16 Dec 2026); off sends the
+ * words alone. The picture goes to the chosen model, as any screenshot does.
+ */
+export type HudPrefs = { font: HudFont; voiceSpeed: number; pttLooks: boolean };
 
-export const DEFAULT_PREFS: HudPrefs = { font: "standard", voiceSpeed: 1 };
+export const DEFAULT_PREFS: HudPrefs = { font: "standard", voiceSpeed: 1, pttLooks: true };
 
 const FILE = "hud-prefs.json";
 
@@ -48,7 +54,11 @@ const FILE = "hud-prefs.json";
 export function normalisePrefs(raw: unknown): HudPrefs {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const font = FONTS.includes(r.font as HudFont) ? (r.font as HudFont) : DEFAULT_PREFS.font;
-  return { font, voiceSpeed: normaliseVoiceSpeed(r.voiceSpeed) ?? DEFAULT_PREFS.voiceSpeed };
+  return {
+    font,
+    voiceSpeed: normaliseVoiceSpeed(r.voiceSpeed) ?? DEFAULT_PREFS.voiceSpeed,
+    pttLooks: typeof r.pttLooks === "boolean" ? r.pttLooks : DEFAULT_PREFS.pttLooks,
+  };
 }
 
 export function loadPrefs(dir: string): HudPrefs {
@@ -67,6 +77,7 @@ export function savePrefs(dir: string, update: unknown): HudPrefs {
   if (FONTS.includes(u.font as HudFont)) next.font = u.font as HudFont;
   const speed = normaliseVoiceSpeed(u.voiceSpeed);
   if (speed !== null) next.voiceSpeed = speed;
+  if (typeof u.pttLooks === "boolean") next.pttLooks = u.pttLooks;
   fs.mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, FILE + ".tmp");
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");

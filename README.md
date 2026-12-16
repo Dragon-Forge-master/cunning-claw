@@ -344,6 +344,16 @@ in the chat and out loud. It works whatever window is in front, on X11 and Wayla
 hotkey is your desktop's own keyboard shortcut and the recording happens in the claw, not the
 browser. He stops listening by himself after a minute, and a sound marks the start and the end.
 
+**He sees what you are looking at.** The moment you press the hotkey he takes a picture of the
+window in front and looks at it with your words, so "what does this mean?" or "reply to this"
+needs no explaining. The picture goes to the model you chose, like any screenshot, and is kept in
+`Documents/CunningClaw/uploads`; the window's title is left out of the message, because a web
+page chooses its own title. A switch on the panel turns it off.
+
+**The floating window.** A second shortcut opens the HUD's compact view (`/?compact`: the
+conversation, the cards and the message box) as a small window of its own; right-click its title
+bar and choose Always on Top to keep it beside your work.
+
 Set it up on the Keys page (**Push-to-talk hotkey**): it shows the exact command to give
 Ubuntu's Settings, Keyboard, Custom Shortcuts, with a COPY button and a TRY IT NOW button. It
 needs a recorder (`pw-record`, from `pipewire-bin`, or `arecord`) and local ears
