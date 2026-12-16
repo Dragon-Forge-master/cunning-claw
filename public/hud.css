@@ -813,6 +813,27 @@ button.ver:focus-visible, .update-panel :focus-visible, .update-ask :focus-visib
 body.compact #brain-picker, body.compact #sys-panel, body.compact #center,
 body.compact .header-controls > :not(#trusted-btn):not(#stop-btn):not(#conn-dot) { display: none !important; }
 body.compact #sys-panel + * { margin-top: 0; }
+/* It is a small window, often very small, so it does not take the phone
+   layout's scrolling page (max-width: 900px above): the frame stays the height
+   of the window, the conversation scrolls inside it and the message box stays
+   at the foot. Found on the operator's own desktop: at about 330 by 250 the
+   message box was squeezed to 43 pixels between four buttons and sat a
+   screen's scroll below the header. The box now has a row to itself, with
+   the buttons under it. */
+body.compact { height: 100dvh; min-height: 0; overflow: hidden; }
+body.compact #hud { height: 100dvh; min-height: 0; padding: 6px 8px; gap: 6px; }
+body.compact main { min-height: 0; }
+body.compact header { padding-bottom: 4px; }
+body.compact .brand { font-size: 12px; letter-spacing: 2px; }
+body.compact .brand .sub { display: none; }
+body.compact .header-controls .ctl { font-size: 9px; padding: 2px 6px; }
+body.compact #chat-panel { padding: 6px; min-height: 0; }
+body.compact #chat-panel > .panel-title { display: none; }
+body.compact #chat-log { min-height: 0; }
+body.compact #input-bar { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+body.compact #msg-input { order: -1; flex: 1 0 100%; }
+body.compact #send-btn { flex: 1; min-height: 30px; }
+body.compact #mic-btn, body.compact #attach-btn, body.compact #look-btn { min-height: 30px; }
 
 /* "Show me where": the operator's screen with a control ringed (app.js show_where). */
 .where { margin: 8px 0; }
