@@ -25,7 +25,7 @@ import { snapshot, record } from "./filewatch.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
-import { forgeRenderAvailable, planForgeScene, runForgeScene, type ForgeSceneDeps } from "./awen.js";
+import { forgeRenderAvailable, planForgeScene, renderForgeFilm, runForgeScene, type ForgeSceneDeps } from "./awen.js";
 import { collapseHome, expandHome, isSensitivePath } from "./paths.js";
 import { grepFiles, globFiles, planEdit, commitEdit, readTodos, writeTodos, formatTodos, numberLines, resolveWorkPath, listLocalRepos } from "./coding.js";
 import { openPreview, closePreview, reloadPreview, servePath, parseNavigableUrl } from "./preview.js";
@@ -52,7 +52,7 @@ import { siteWallTool } from "./wall.js";
 import * as receipts from "./receipts.js";
 import { answersPrompt, bypassFlag, bypassRefusal, leavesInstructionPending, notePending, relayCard, takePending, type Keystrokes } from "./agent-prompt.js";
 import { foreman } from "./foreman.js";
-import { jobs as jobRegistry, jobsText } from "./jobs.js";
+import { jobs as jobRegistry, jobsText, shortId } from "./jobs.js";
 import { loadLessons, loadProgress, progressSummary } from "./learn-format.js";
 
 export { isSensitivePath } from "./paths.js";
@@ -3854,14 +3854,28 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         }
         const r = await runForgeScene(forgeInput, forgeSceneDeps);
         if (!r.ok) return r.message;
-        if (r.dir) {
-          const served = servePath(r.dir);
-          if (served.ok) {
-            ctx.emit("preview", { action: "open", open: true, url: served.url });
-            return `${r.message}\n\nViewport open: ${served.url}`;
-          }
+        const served = r.dir ? servePath(r.dir) : null;
+        if (served?.ok) ctx.emit("preview", { action: "open", open: true, url: served.url });
+        let filmNote = "";
+        if (r.pendingFilm && r.dir) {
+          // The turntable renders as a job, on mission control, not inside
+          // this call: the still is on the glass now, and the film joins it.
+          const film = r.pendingFilm;
+          const dir = r.dir;
+          let stop = false;
+          const job = jobRegistry.register({ kind: "forge", title: `Turntable: ${brief}`, state: "running", status: "rendering the frames", cancel: () => { stop = true; } });
+          void renderForgeFilm({ dir, blender: film.blender, frames: film.frames, brief }, forgeSceneDeps, {
+            cancelled: () => stop,
+            // Halfway, once: a status that ticked every frame would blind the Ouroboros guard (CLAUDE.md).
+            progress: (done, of) => { if (done === Math.ceil(of / 2)) jobRegistry.update(job.id, { status: "half the frames are rendered" }); },
+          }).then((out) => {
+            jobRegistry.finish(job.id, out.ok ? "done" : stop ? "cancelled" : "failed", out.message);
+            ctx.emit("notice", { message: out.message });
+            if (out.ok && served?.ok) ctx.emit("preview", { action: "open", open: true, url: served.url });
+          }).catch((err) => jobRegistry.finish(job.id, "failed", `The turntable failed: ${String(err?.message ?? err).slice(0, 200)}`));
+          filmNote = `\n\nThe turntable (${film.frames} frames) is rendering in the background as job ${shortId(job.id)}; it shows on JOBS and can be stopped there. The gallery opens again with the film when it is done. Do not wait for it or poll it.`;
         }
-        return r.message;
+        return served?.ok ? `${r.message}${filmNote}\n\nViewport open: ${served.url}` : `${r.message}${filmNote}`;
       }
       default:
         if (mcp.isMcpTool(name)) {

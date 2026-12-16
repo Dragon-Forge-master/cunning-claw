@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { HOME_ROOT } from "./config.js";
+import { HOME_ROOT, ROOT } from "./config.js";
 import { collapseHome } from "./paths.js";
 import { hasBin, host, missing } from "./platform.js";
 
@@ -52,6 +52,8 @@ export interface ForgeSceneDeps {
   execFile?: typeof execFileAsync;
   outRoot?: string;
   now?: Date;
+  /** The Blender scene script; the tracked one by default. */
+  sceneScript?: string;
   /** Injected soft render — tests stand in without waiting on pixels. */
   softRender?: (opts: SoftRenderOpts) => Promise<SoftRenderResult>;
 }
@@ -78,6 +80,8 @@ export interface ForgeSceneResult {
   film?: string;
   gallery?: string;
   engine?: "soft" | "blender";
+  /** A Blender turntable still to render: the caller starts renderForgeFilm as a job. */
+  pendingFilm?: { blender: string; frames: number };
   /** True when the caller must raise an approval card before continuing. */
   needsCard?: boolean;
   cardSummary?: string;
@@ -85,20 +89,22 @@ export interface ForgeSceneResult {
 }
 
 /**
- * Phrases that mean "copy someone else's world". Checked as whole-word-ish
- * substrings so "halo light" still trips and "halogen" does not need to —
- * better to over-refuse a showpiece than ship a knock-off.
+ * Phrases that mean "copy someone else's world": the names of works and
+ * studios, not ordinary words. The first list refused "a halo of light
+ * round a lighthouse", "a covenant chapel" and "a creeper on a cottage wall"
+ * (review, 16 Dec 2026): a refusal that catches innocent briefs teaches the
+ * operator to ignore refusals. It is a courtesy check, not a legal one; the
+ * recipes themselves are the guarantee, because only original ones exist.
  */
 const FORBIDDEN: { re: RegExp; why: string }[] = [
-  { re: /\bdeath\s*star\b/i, why: "Star Wars" },
-  { re: /\bstar\s*wars\b|\bx[-\s]?wing\b|\btie\s*fighter\b|\bmillennium\s*falcon\b/i, why: "Star Wars" },
-  { re: /\bhalo\b|\bcovenant\b|\bmaster\s*chief\b/i, why: "Halo" },
-  { re: /\bstarkiller\b|\bempire\b.*\b(destroy|fleet)\b/i, why: "Star Wars" },
-  { re: /\buss\s+enterprise\b|\bstar\s*trek\b|\bklingon\b/i, why: "Star Trek" },
-  { re: /\bminecraft\b|\bcreeper\b/i, why: "Minecraft" },
+  { re: /\bdeath\s*star\b|\bstarkiller\b/i, why: "Star Wars" },
+  { re: /\bstar\s*wars\b|\bx[-\s]?wing\b|\btie\s*fighter\b|\bmillennium\s*falcon\b|\bstar\s*destroyer\b/i, why: "Star Wars" },
+  // "a halo of light" is a halo; the game is named by what goes with it.
+  { re: /\bhalo\s+(ring(world)?|array|installation|infinite|reach)\b|\bmaster\s*chief\b|\bcovenant\s+(fleet|cruiser|ship)\b/i, why: "Halo" },
+  { re: /\buss\s+enterprise\b|\bstar\s*trek\b|\bklingon\b|\bborg\s+cube\b/i, why: "Star Trek" },
+  { re: /\bminecraft\b/i, why: "Minecraft" },
   { re: /\bdisney\b|\bmarvel\b|\bpixar\b|\bstudio\s*ghibli\b/i, why: "another studio's brand" },
   { re: /\bgundam\b|\bevangelion\b|\bwarhammer\b/i, why: "another franchise" },
-  { re: /\bnapoleon\s*dynamite\b/i, why: "another work" },
 ];
 
 /** Refuse a brief that asks for someone else's design. Null means clear. */
@@ -160,22 +166,25 @@ export function findBlenderSync(): string | null {
     }
     if (binOnPath(c)) return c;
   }
-  if (host() === "win32" && binOnPath("blender")) return "blender";
   return null;
 }
 
+/**
+ * `exists` is a parameter so a test can say "nothing is installed" on a
+ * machine where Blender is: the first version of this read the real disk, and
+ * its own test failed on the first machine that had Blender.
+ */
 export async function findBlender(
   probe: (bin: string) => Promise<boolean> = hasBin,
+  exists: (p: string) => boolean = fs.existsSync,
 ): Promise<string | null> {
   for (const c of BLENDER_CANDIDATES) {
     if (c.includes("/") || c.endsWith("Blender")) {
-      if (fs.existsSync(c)) return c;
+      if (exists(c)) return c;
       continue;
     }
     if (await probe(c)) return c;
   }
-  // Windows: Blender often lands under Program Files; PATH "blender" is enough.
-  if (host() === "win32" && (await probe("blender"))) return "blender";
   return null;
 }
 
@@ -183,11 +192,19 @@ export async function findBlender(
  * Whether a render path exists. Soft needs ffmpeg; hard needs Blender.
  * Used by syncForgeSceneTool so the schema stays off the roster until the
  * claw can actually forge (roster budget, tool-diet.ts).
+ *
+ * Remembered for a minute: this runs as every request's tool list is built,
+ * and the probe starts two programs and waits for them. Installing Blender
+ * is noticed within the minute, without a restart.
  */
-export function forgeRenderAvailable(opts?: { ffmpeg?: boolean; blender?: boolean }): boolean {
-  const ffmpeg = opts?.ffmpeg ?? binOnPath("ffmpeg");
-  const blender = opts?.blender ?? Boolean(findBlenderSync());
-  return ffmpeg || blender;
+let availability: { at: number; value: boolean } | null = null;
+export function forgeRenderAvailable(opts?: { ffmpeg?: boolean; blender?: boolean }, now: number = Date.now()): boolean {
+  if (opts?.ffmpeg !== undefined || opts?.blender !== undefined) {
+    return (opts.ffmpeg ?? binOnPath("ffmpeg")) || (opts.blender ?? Boolean(findBlenderSync()));
+  }
+  if (availability && now - availability.at < 60_000) return availability.value;
+  availability = { at: now, value: binOnPath("ffmpeg") || Boolean(findBlenderSync()) };
+  return availability.value;
 }
 
 export function blenderInstallHint(): string {
@@ -197,107 +214,31 @@ export function blenderInstallHint(): string {
 }
 
 /**
- * Blender Python that builds the Forge Ring — an original annular orbital
- * workshop: a torus hull, three anvil-shaped modules, a cyan reactor spark,
- * and a triskele-ish solar triad. Not a copy of anything on screen.
+ * The Forge Ring in Blender: bin/awen-forge-ring.py, an original orbital
+ * station (a habitat ring with lit windows, a forge at the hub, spokes,
+ * docking modules, solar wings, over a planet), built and lit by script.
+ *
+ * It is a file in the install, run where it lies, and told what to do by
+ * arguments after "--". The first version wrote a generated script into the
+ * scene folder and ran that: the folder is one the sandboxed shell may write
+ * to, and Blender runs outside the sandbox, so anything able to swap the file
+ * between the write and the run would have had a program run unboxed. It also
+ * put paths into Python source by string. Neither is needed.
  */
-export function blenderScript(outDir: string, frames: number, film: boolean): string {
-  const still = path.join(outDir, "still.png").replace(/\\/g, "/");
-  const framePat = path.join(outDir, "frame-####.png").replace(/\\/g, "/");
-  return `
-import bpy, math
-bpy.ops.wm.read_factory_settings(use_empty=True)
-scene = bpy.context.scene
-scene.render.engine = "CYCLES"
-scene.cycles.samples = 32
-scene.render.resolution_x = 960
-scene.render.resolution_y = 540
-scene.render.image_settings.file_format = "PNG"
-scene.render.filepath = r"${still}"
+export const BLENDER_SCENE = (): string => path.join(ROOT, "bin", "awen-forge-ring.py");
 
-# Hull — annular station
-bpy.ops.mesh.primitive_torus_add(major_radius=4.0, minor_radius=0.55, location=(0, 0, 0))
-hull = bpy.context.object
-hull.name = "ForgeHull"
-mat_hull = bpy.data.materials.new("Hull")
-mat_hull.use_nodes = True
-nt = mat_hull.node_tree
-nt.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.08, 0.12, 0.18, 1)
-nt.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.85
-nt.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.35
-hull.data.materials.append(mat_hull)
+/** How a still and a film frame are rendered. A film trades size and samples for time. */
+export const BLENDER_STILL = { width: 1280, height: 720, samples: 128 } as const;
+export const BLENDER_FILM = { width: 854, height: 480, samples: 64, frames: 72, fps: 16, spinDegrees: 36, cameraDegrees: 14 } as const;
 
-# Central spark (reactor)
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.45, location=(0, 0, 0))
-spark = bpy.context.object
-spark.name = "ReactorSpark"
-mat_s = bpy.data.materials.new("Spark")
-mat_s.use_nodes = True
-bsdf = mat_s.node_tree.nodes["Principled BSDF"]
-bsdf.inputs["Base Color"].default_value = (0.21, 0.84, 0.93, 1)
-bsdf.inputs["Emission Color"].default_value = (0.21, 0.84, 0.93, 1)
-bsdf.inputs["Emission Strength"].default_value = 12.0
-spark.data.materials.append(mat_s)
-
-# Three anvil-ish modules on the ring
-for i, ang in enumerate((0.0, 2.094, 4.189)):
-    x, y = 4.0 * math.cos(ang), 4.0 * math.sin(ang)
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, y, 0.0))
-    m = bpy.context.object
-    m.name = f"AnvilModule{i}"
-    m.scale = (1.2, 0.45, 0.7)
-    m.rotation_euler = (0, 0, ang)
-    mat_a = bpy.data.materials.new(f"Anvil{i}")
-    mat_a.use_nodes = True
-    mat_a.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.55, 0.58, 0.62, 1)
-    mat_a.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.7
-    m.data.materials.append(mat_a)
-
-# Soft key light + rim
-bpy.ops.object.light_add(type="AREA", location=(6, -4, 5))
-key = bpy.context.object
-key.data.energy = 800
-key.data.size = 4
-bpy.ops.object.light_add(type="AREA", location=(-5, 5, 3))
-rim = bpy.context.object
-rim.data.energy = 200
-rim.data.size = 3
-
-# World — deep ink
-world = bpy.data.worlds.new("Ink")
-scene.world = world
-world.use_nodes = True
-world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.04, 0.07, 0.11, 1)
-world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.4
-
-# Camera
-bpy.ops.object.camera_add(location=(7.5, -6.5, 3.2))
-cam = bpy.context.object
-cam.rotation_euler = (1.1, 0.0, 0.85)
-scene.camera = cam
-
-bpy.ops.render.render(write_still=True)
-
-film = ${film ? "True" : "False"}
-frames = ${Math.max(1, frames)}
-if film and frames > 1:
-    scene.frame_start = 1
-    scene.frame_end = frames
-    scene.render.filepath = r"${framePat}"
-    for f in range(1, frames + 1):
-        t = (f - 1) / max(1, frames)
-        ang = t * math.tau
-        cam.location = (7.5 * math.cos(ang), -7.5 * math.sin(ang), 3.2)
-        # Look at origin
-        direction = cam.location
-        cam.rotation_euler = (
-            1.1,
-            0.0,
-            math.atan2(cam.location.y, cam.location.x) + math.pi / 2,
-        )
-        scene.frame_set(f)
-        bpy.ops.render.render(write_still=True)
-`.trim();
+/** The whole command line for one picture. Numbers only after the paths: nothing here is the model's text. */
+export function blenderArgs(script: string, out: string, o: { width: number; height: number; samples: number; spin?: number; camera?: number }): string[] {
+  const n = (v: number, lo: number, hi: number) => String(Math.min(hi, Math.max(lo, Math.round(Number(v) * 1000) / 1000 || lo)));
+  return [
+    "--background", "-noaudio", "--python", script, "--",
+    out, n(o.width, 160, 3840), n(o.height, 90, 2160), n(o.samples, 4, 1024),
+    String(Math.round((Number(o.spin) || 0) * 1000) / 1000), String(Math.round((Number(o.camera) || 0) * 1000) / 1000),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -593,7 +534,11 @@ export async function planForgeScene(
     `Brief: ${input.brief.trim()}`,
     `Recipe: ${recipe} (original Dragon Forge design)`,
     `Engine: ${engine}${engine === "blender" ? ` (${blenderPath})` : " (built-in raytracer)"}`,
-    input.film ? "Film: turntable yes" : "Film: still only",
+    input.film
+      ? (engine === "blender"
+        ? `Film: a turntable of ${BLENDER_FILM.frames} frames, rendered in the background as a job you can stop. A few minutes with a graphics card; up to an hour or so without one.`
+        : "Film: turntable yes")
+      : "Film: still only",
     `Writes under: ${collapseHome(deps.outRoot ?? SCENES_DIR())}/`,
     "",
     "Nothing is posted or sent. The viewport will show what is forged.",
@@ -635,6 +580,7 @@ export async function runForgeScene(
 
   let stills: string[] = [];
   let film: string | undefined;
+  let pendingFilm: { blender: string; frames: number } | undefined;
 
   if (planned.engine === "soft") {
     const soft = deps.softRender
@@ -644,10 +590,9 @@ export async function runForgeScene(
     film = soft.film;
   } else {
     const blender = (await (deps.findBlender ?? (() => findBlender(deps.hasBin ?? hasBin)))())!;
-    const scriptPath = path.join(outDir, "forge_ring.py");
-    fs.writeFileSync(scriptPath, blenderScript(outDir, frames, Boolean(input.film)));
+    const still = path.join(outDir, "still.png");
     try {
-      await run(blender, ["--background", "--python", scriptPath], { timeout: 600_000 });
+      await run(blender, blenderArgs(deps.sceneScript ?? BLENDER_SCENE(), still, BLENDER_STILL), { timeout: 30 * 60_000 });
     } catch (err: any) {
       return {
         ok: false,
@@ -656,41 +601,14 @@ export async function runForgeScene(
         engine: "blender",
       };
     }
-    const still = path.join(outDir, "still.png");
     if (!fs.existsSync(still)) {
       return { ok: false, message: "Blender finished but left no still.png.", dir: outDir, engine: "blender" };
     }
     stills = [still];
-    if (input.film) {
-      // Collect frame-####.png Blender wrote
-      const frameFiles = fs.readdirSync(outDir).filter((f) => /^frame-\d+\.png$/.test(f)).sort();
-      if (frameFiles.length >= 2 && (await (deps.hasBin ?? hasBin)("ffmpeg"))) {
-        film = path.join(outDir, "turntable.mp4");
-        try {
-          await run(
-            "ffmpeg",
-            [
-              "-y", "-loglevel", "error",
-              "-framerate", "12",
-              "-i", path.join(outDir, "frame-%04d.png"),
-              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
-              film,
-            ],
-            { timeout: 120_000 },
-          );
-        } catch (err: any) {
-          film = undefined;
-          return {
-            ok: false,
-            message: `Stills are ready, but the turntable encode failed: ${String(err?.message ?? err).slice(0, 300)}`,
-            dir: outDir,
-            stills,
-            engine: "blender",
-          };
-        }
-        stills.push(...frameFiles.map((f) => path.join(outDir, f)));
-      }
-    }
+    // A film is many pictures, minutes to an hour of rendering without a
+    // graphics card: it is not waited for here. The caller starts
+    // renderForgeFilm as a job once the still is on the glass.
+    if (input.film) pendingFilm = { blender, frames: Math.min(240, Math.max(8, Math.round(input.frames ?? BLENDER_FILM.frames))) };
   }
 
   const gallery = writeGallery(outDir, stills, film, input.brief.trim());
@@ -699,8 +617,8 @@ export async function runForgeScene(
     `Still: ${collapseHome(stills.find((s) => path.basename(s) === "still.png") ?? stills[0]!)}`,
   ];
   if (film) lines.push(`Turntable: ${collapseHome(film)}`);
+  if (pendingFilm) lines.push(`Turntable: ${pendingFilm.frames} frames still to render, in the background.`);
   lines.push(`Gallery: ${collapseHome(gallery)}`);
-  lines.push("Open it on the glass with preview (path → the gallery folder), or say so and the tool will.");
 
   return {
     ok: true,
@@ -710,5 +628,55 @@ export async function runForgeScene(
     film,
     gallery,
     engine: planned.engine,
+    pendingFilm,
   };
+}
+
+/**
+ * Render a Blender turntable, one frame at a time, and put it in the gallery.
+ *
+ * Its own function, run as a job (tools.ts registers it with mission
+ * control), because the first version rendered every frame inside the tool
+ * call with a ten-minute limit: a real scene takes about a minute a frame on
+ * a processor, so a film was killed part-way, and the conversation was held
+ * for as long as it lasted. Here each frame is its own Blender run, so it can
+ * be stopped between frames and a slow machine is slow, not wrong.
+ */
+export async function renderForgeFilm(
+  o: { dir: string; blender: string; frames: number; brief: string },
+  deps: ForgeSceneDeps = {},
+  hooks: { progress?: (done: number, of: number) => void; cancelled?: () => boolean } = {},
+): Promise<{ ok: boolean; message: string; film?: string }> {
+  const run = deps.execFile ?? execFileAsync;
+  const script = deps.sceneScript ?? BLENDER_SCENE();
+  const made: string[] = [];
+  for (let i = 0; i < o.frames; i++) {
+    if (hooks.cancelled?.()) return { ok: false, message: `Stopped after ${made.length} of ${o.frames} frames. The still is kept.` };
+    const out = path.join(o.dir, `frame-${String(i + 1).padStart(4, "0")}.png`);
+    try {
+      await run(o.blender, blenderArgs(script, out, {
+        width: BLENDER_FILM.width, height: BLENDER_FILM.height, samples: BLENDER_FILM.samples,
+        spin: (i / o.frames) * BLENDER_FILM.spinDegrees, camera: (i / o.frames) * BLENDER_FILM.cameraDegrees,
+      }), { timeout: 20 * 60_000 });
+    } catch (err: any) {
+      return { ok: false, message: `Blender failed on frame ${i + 1} of ${o.frames}: ${String(err?.message ?? err).slice(0, 300)}` };
+    }
+    if (!fs.existsSync(out)) return { ok: false, message: `Blender left no picture for frame ${i + 1} of ${o.frames}.` };
+    made.push(out);
+    hooks.progress?.(made.length, o.frames);
+  }
+  const film = path.join(o.dir, "turntable.mp4");
+  try {
+    await run("ffmpeg", [
+      "-y", "-loglevel", "error", "-framerate", String(BLENDER_FILM.fps),
+      "-i", path.join(o.dir, "frame-%04d.png"),
+      // A light temporal clean: without a denoiser each frame's grain is different, and it shimmers.
+      "-vf", "hqdn3d=1.5:1.5:6:6,format=yuv420p", "-c:v", "libx264", "-crf", "17", "-movflags", "+faststart",
+      film,
+    ], { timeout: 10 * 60_000 });
+  } catch (err: any) {
+    return { ok: false, message: `The frames are ready, but the film would not encode: ${String(err?.message ?? err).slice(0, 300)}` };
+  }
+  writeGallery(o.dir, [path.join(o.dir, "still.png"), ...made], film, o.brief);
+  return { ok: true, message: `Turntable ready: ${collapseHome(film)} (${o.frames} frames).`, film };
 }

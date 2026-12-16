@@ -405,6 +405,29 @@ each press raised a card naming the button, and the display read 7 after the fir
 sandbox tools were refused, and a key press aimed at WhatsApp raised its card. Not yet tried
 under Wayland or on Windows. It joins the built-in connector list at the next release.
 
+### Awen: scenes you can look at
+
+Ask him to build something you can look at and he forges it and puts it on the HUD's viewport:
+*"build me a ring station over a planet, and fly round it"*. Today there is one recipe, the
+**Forge Ring**: an original orbital station (a habitat ring with lit windows, a forge at the
+hub, spokes, docking modules, solar wings, over a planet), built and lit entirely by script.
+
+- **With [Blender](https://www.blender.org) installed** it is rendered properly: a still in a
+  minute or two on a processor, seconds on a graphics card. A turntable film is many pictures,
+  so after the still is on the glass the film renders **in the background as a job** on JOBS,
+  where it can be stopped; the gallery opens again with the film when it is done. Blender and
+  any film ask first, on a card that says what it will cost in time.
+- **Without Blender** a small built-in renderer makes a plain still with `ffmpeg` alone: proof
+  of the pipeline, not a showpiece, and he says which one made the picture.
+- **Original designs only.** A brief that names a film, a game or a studio is refused. The scene
+  is a file in the install (`bin/awen-forge-ring.py`), run where it lies with numbers for
+  arguments: nothing the model writes is ever run as a Blender script.
+
+The tool (`forge_scene`) is on his roster only while Blender or ffmpeg is installed. Run here
+against Blender 4.0 from Ubuntu's own package: a 1280×720 still, and an eight-frame turntable
+as a job. The first version came from a second AI (Cursor) and was reviewed before it was
+merged; its Blender path had never run against a Blender, and stopped at once on that package.
+
 ### Trusted mode
 
 **TRUSTED** on the HUD's button row is a standing "stop asking me about ordinary work". With it
