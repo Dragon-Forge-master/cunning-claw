@@ -597,6 +597,9 @@ header { flex-wrap: wrap; row-gap: 6px; }
 }
 #attach-btn:hover, #look-btn:hover { border-color: var(--cyan); color: var(--cyan); }
 #look-btn:disabled { opacity: 0.5; cursor: wait; }
+/* Only in the floating window: in the full HUD the screen is the HUD, and a
+   picture of that is no use to anyone. */
+body:not(.compact) #look-btn { display: none; }
 
 .sk-lessons { display: block; margin-top: 4px; font-size: 10px; letter-spacing: 1px; color: var(--amber); }
 

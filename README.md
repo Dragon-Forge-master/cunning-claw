@@ -360,10 +360,10 @@ can be sent by accident. The same switch turns it off.
 conversation, the cards and the message box) as a small window of its own; right-click its title
 bar and choose Always on Top to keep it beside your work.
 
-**📸 beside the message box.** When you are typing rather than talking, press 📸 and a picture
+**📸 in the floating window.** When you are typing rather than talking, press 📸 and a picture
 of your whole screen is attached to the message, with a preview of what he will see. It is the
 whole screen because the button is pressed in his own window; push-to-talk takes the window in
-front. Tried on an X11 desktop, not yet under Wayland or on Windows.
+front. The full HUD does not show the button: there the screen is the HUD. Tried on an X11 desktop, not yet under Wayland or on Windows.
 
 Set it up on the Keys page (**Push-to-talk hotkey**): it shows the exact command to give
 Ubuntu's Settings, Keyboard, Custom Shortcuts, with a COPY button and a TRY IT NOW button. It
