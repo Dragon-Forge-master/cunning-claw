@@ -149,7 +149,10 @@ jobs:
       - name: Unpack the Mac bundle and double-click it, as a user would
         run: |
           cd "$RUNNER_TEMP/bundles"
-          tar -xzf cunningclaw-*-darwin-arm64.tar.gz
+          # The Mac bundle is a .zip (zip -y keeps Node's symlinks); only the
+          # Linux one is a .tar.gz. The first run of this step asked tar for a
+          # file that is never built.
+          unzip -q cunningclaw-*-darwin-arm64.zip
           cd cunningclaw-*-darwin-arm64
           nohup "./Cunning Claw.command" > "$RUNNER_TEMP/bundle-boot.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/bundle.pid"

@@ -190,6 +190,10 @@ const bin = await chrome();
 // Chrome refuses to start as root with its sandbox on; the product never
 // turns it off, the test does, only for itself.
 const extraArgs = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
+// A build machine's first Chrome start is slow: CI measured 17 s for one and
+// timed out another at the tool's own 20 s. The tests check what Chrome prints,
+// not how fast a cold runner starts it, so they wait longer than the tool does.
+const timeoutMs = 90_000;
 const hasPdftotext = (() => {
   try {
     execFileSync("pdftotext", ["-v"], { stdio: "ignore" });
@@ -201,7 +205,7 @@ const hasPdftotext = (() => {
 
 test("real Chrome: markdown prints to A4 with a page break honoured", { skip: !bin && "no Chrome here" }, async () => {
   const md = "# Grant draft\n\n| Item | Cost |\n|---|--:|\n| Staff | £10,000 |\n\n<iframe src=\"file:///etc/hostname\"></iframe>\n\n\\pagebreak\n\n## Budget\n\ntext";
-  const r = await renderPdf(markdownDocument(md), { landscape: false, kind: "markdown", pageNumbers: true }, { binary: bin, extraArgs });
+  const r = await renderPdf(markdownDocument(md), { landscape: false, kind: "markdown", pageNumbers: true }, { binary: bin, extraArgs, timeoutMs });
   assert.ok(r.pdf.subarray(0, 5).equals(Buffer.from("%PDF-")));
   assert.equal(countPdfPages(r.pdf), 2);
   if (hasPdftotext) {
@@ -222,7 +226,7 @@ test("real Chrome: an HTML deck is one 16:9 page per slide, overflow named, scri
     <section class="slide"><h1>Three</h1><iframe src="file://${secret}"></iframe><object data="file://${secret}"></object></section>
     <script>for (let i = 0; i < 5; i++) { const s = document.createElement('section'); s.className = 'slide'; document.body.appendChild(s); }</script>
     </body></html>`;
-  const r = await renderPdf(prepareHtml(deck, { landscape: true, resolveImage: () => null }), { landscape: true, kind: "html", pageNumbers: true }, { binary: bin, extraArgs });
+  const r = await renderPdf(prepareHtml(deck, { landscape: true, resolveImage: () => null }), { landscape: true, kind: "html", pageNumbers: true }, { binary: bin, extraArgs, timeoutMs });
   // Had the page's script run, there would be eight slides.
   assert.equal(r.slides, 3);
   assert.equal(countPdfPages(r.pdf), 3);
@@ -241,6 +245,6 @@ test("real Chrome: page scripts are off even without the policy", { skip: !bin &
   // renders with no CSP at all, so it fails if the engine switch goes.
   const raw = `<!doctype html><body><section class="slide">one</section>
     <script>for (let i = 0; i < 4; i++) { const s = document.createElement('section'); s.className = 'slide'; document.body.appendChild(s); }</script></body>`;
-  const r = await renderPdf(raw, { landscape: true, kind: "html", pageNumbers: false }, { binary: bin, extraArgs });
+  const r = await renderPdf(raw, { landscape: true, kind: "html", pageNumbers: false }, { binary: bin, extraArgs, timeoutMs });
   assert.equal(r.slides, 1);
 });
