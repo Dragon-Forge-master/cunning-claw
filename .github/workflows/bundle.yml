@@ -132,9 +132,47 @@ jobs:
       # not given within 15 minutes on four tries out of five, the job was
       # cancelled without running a step, and the release was skipped with
       # every installer built and tested but this one. The test is the same;
-      # it needs one Mac instead of two. This job's Node is on PATH, as it was
+      # with the bundle's check above, a release needs one Mac, not three. This job's Node is on PATH, as it was
       # on that runner's own image: the app is started by its own executable
       # and its own bundled Node either way.
+      # The unzipped Mac bundle, started by its own launcher, before the .dmg:
+      # the same check the `smoke` job makes on Linux and Windows. It was a
+      # matrix entry there, which asked GitHub for another Mac; on the first
+      # run after smoke-dmg moved in here that entry was the job left queued.
+      # It is stopped afterwards so that port 3900 is free for the installed
+      # app. The launcher puts the bundle's own runtime first on PATH, so this
+      # job's Node is not what runs it.
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundles
+          path: ${{ runner.temp }}/bundles
+      - name: Unpack the Mac bundle and double-click it, as a user would
+        run: |
+          cd "$RUNNER_TEMP/bundles"
+          tar -xzf cunningclaw-*-darwin-arm64.tar.gz
+          cd cunningclaw-*-darwin-arm64
+          nohup "./Cunning Claw.command" > "$RUNNER_TEMP/bundle-boot.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/bundle.pid"
+      - name: The bundle answers as Cunning Claw and gives the HUD to nobody without the key; then stop it
+        run: |
+          ok=""
+          for i in $(seq 1 45); do
+            home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
+            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
+            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
+            sleep 2
+          done
+          echo "--- boot log ---"; cat "$RUNNER_TEMP/bundle-boot.log" || true
+          if [ -z "$ok" ]; then echo "Bundle smoke failed on darwin-arm64: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
+          echo "Bundle smoke passed: darwin-arm64 started from its own launcher and answered as Cunning Claw, and gave no session without the key"
+          # Stop it by its own process id and wait for the port, or the .dmg's
+          # app below would be answered for by this one.
+          kill "$(cat "$RUNNER_TEMP/bundle.pid")" 2>/dev/null || true
+          for i in $(seq 1 20); do
+            curl -s -o /dev/null --max-time 1 http://127.0.0.1:3900/cunningclaw.json || { echo "The bundle has stopped; port 3900 is free"; exit 0; }
+            sleep 1
+          done
+          echo "The bundle did not stop, so the .dmg test would be testing the wrong program"; exit 1
       - name: Attach the .dmg and drag the app to Applications, as a user would
         run: |
           dmg=$(ls release/Cunning-Claw-*-mac-arm64.dmg)
@@ -181,9 +219,7 @@ jobs:
           - os: ubuntu-latest
             target: linux-x64
             launcher: Cunning Claw.sh
-          - os: macos-latest
-            target: darwin-arm64
-            launcher: Cunning Claw.command
+          # The Mac bundle is started in the `dmg` job, which already has a Mac.
           - os: windows-latest
             target: win-x64
             launcher: Cunning Claw.cmd
