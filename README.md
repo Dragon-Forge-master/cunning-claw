@@ -344,6 +344,12 @@ in the chat and out loud. It works whatever window is in front, on X11 and Wayla
 hotkey is your desktop's own keyboard shortcut and the recording happens in the claw, not the
 browser. He stops listening by himself after a minute, and a sound marks the start and the end.
 
+**You can interrupt him.** Press the hotkey while he is reading a reply out and he stops talking at
+once. Speak while he is in the middle of a job and he stops the job and takes what you said, the
+way a person stops when spoken to; the chat says how long the stopped job had been running. A
+press with nothing said stops nothing. Typing while he works is still refused, so a job is not
+lost to a stray keystroke.
+
 **He sees what you are looking at.** The moment you press the hotkey he takes a picture of the
 window in front and looks at it with your words, so "what does this mean?" or "reply to this"
 needs no explaining. The picture goes to the model you chose, like any screenshot, and is kept in

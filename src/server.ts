@@ -1135,6 +1135,15 @@ const ptt = createPtt({
     fs.writeFileSync(file, got.text, { mode: 0o600 });
     return { file, cut: got.cut };
   },
+  hush: () => voice.cancel(),
+  interrupt: (spoken) => {
+    // "Stop" is acceptChat's own business, and says its own line.
+    const flight = turnInFlight();
+    if (!flight.busy || STOP_WORDS.test(spoken)) return;
+    if (cancelTurn("the operator spoke")) {
+      broadcast("notice", { message: `Stopped what I was doing after ${Math.round(flight.forMs / 1000)}s to take what you said, ${addressed()}.` });
+    }
+  },
   send: (message, spoken) => {
     broadcast("ptt_heard", { text: spoken, looked: message !== spoken });
     const out = acceptChat(message);

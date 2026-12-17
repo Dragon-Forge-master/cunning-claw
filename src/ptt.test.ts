@@ -176,3 +176,30 @@ test("ptt selection: highlighted text rides as a file the claw reads, never insi
   await none.ptt.toggle();
   assert.deepEqual(plain, ["What's on my calendar today?"]);
 });
+
+test("ptt interrupts: the hotkey hushes him before a sound is recorded, and words spoken over a job stop the job before they are sent", async () => {
+  const order: string[] = [];
+  const r = rig({ hush: () => order.push("hush"), interrupt: (spoken) => order.push(`interrupt:${spoken}`), send: (t) => order.push(`send:${t}`) });
+  const spawn0 = r.spawned.length;
+  await r.ptt.toggle();
+  assert.deepEqual(order, ["hush"], "quiet the moment the key is pressed");
+  assert.equal(r.spawned.length, spawn0 + 1, "and then the recorder starts");
+  await r.ptt.toggle();
+  assert.deepEqual(order, ["hush", "interrupt:What's on my calendar today?", "send:What's on my calendar today?"], "the job is stopped first, so the words are not refused as 'still working'");
+
+  // Nothing said, nothing interrupted: a slip of the hotkey must not cost a long job.
+  for (const over of [{ heard: { text: "", silent: true } }, { clip: Buffer.alloc(10) }]) {
+    const stopped: string[] = [];
+    const q = rig({ ...over, interrupt: (s) => stopped.push(s) });
+    await q.ptt.toggle();
+    await q.ptt.toggle();
+    assert.deepEqual(stopped, [], "silence or an empty clip stops nothing");
+    assert.deepEqual(q.sent, []);
+  }
+
+  // A hush or an interrupt that throws does not lose the recording or the words.
+  const rough = rig({ hush: () => { throw new Error("no speaker"); }, interrupt: () => { throw new Error("nothing running"); } });
+  await rough.ptt.toggle();
+  await rough.ptt.toggle();
+  assert.deepEqual(rough.sent, ["What's on my calendar today?"]);
+});

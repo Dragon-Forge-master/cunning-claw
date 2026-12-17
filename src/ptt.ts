@@ -69,6 +69,20 @@ export interface PttDeps {
    * highlighted, no tool can read it, or the operator has switched looking off.
    */
   selected?: () => Promise<{ file: string; cut: boolean } | null>;
+  /**
+   * Stop him talking, the moment the hotkey is pressed. Without it the
+   * operator had to wait for a long reply to finish before speaking, or talk
+   * over it, and the microphone recorded his voice along with theirs.
+   */
+  hush?: () => void;
+  /**
+   * The operator has spoken while a job was running: stop the job so the new
+   * words are taken now, as a person stops when spoken to. Called with the
+   * words, once they are known and only if something was said, just before
+   * `send`. Without it the words were refused with "still working on the
+   * previous request", which is no way to be interrupted.
+   */
+  interrupt?: (spoken: string) => void;
   /** Tell the HUD what is happening, and say it plainly when something fails. */
   notify(state: PttState, message?: string): void;
   /** A short sound at start and stop; nothing if there is no player. */
@@ -97,7 +111,9 @@ export function createPtt(deps: PttDeps) {
       deps.notify("idle", message);
       return { ok: false, state, message };
     }
-    // The picture first: the window in front now is the one the operator means,
+    // Quiet first: pressing the key is the operator starting to speak.
+    try { deps.hush?.(); } catch { /* the recording matters more than the hush */ }
+    // The picture next: the window in front now is the one the operator means,
     // before a sound, a notice or the HUD can change what is in front.
     looking = deps.look ? deps.look().catch((err) => ({ ok: false as const, error: String(err?.message ?? err) })) : null;
     // And the highlight, for the same reason: it is what "this" means.
@@ -177,6 +193,7 @@ export function createPtt(deps: PttDeps) {
         );
       }
       const message = parts.length ? `${parts.join(" ")} ${text}` : text;
+      try { deps.interrupt?.(text); } catch { /* the words still go */ }
       deps.send(message, text);
       deps.notify("idle");
       return { ok: true, state: "idle", message: text };
