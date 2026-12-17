@@ -12,6 +12,7 @@ import { authorizeMcp, refreshIfNeeded, tokenFor } from "./mcp-oauth.js";
 import { fenceAttr } from "./browser-ax.js";
 import { acceptTools, checkTools, emptyPins, fingerprint, forgetServer, loadPins, savePins, type HeldTool } from "./mcp-pins.js";
 import { stripFenceTags } from "./fence-tags.js";
+import { ordersInDescription } from "./injection.js";
 
 export type { McpServerConfig } from "./mcp-config.js";
 
@@ -635,7 +636,7 @@ function pinCheck(serverId: string, offered: McpTool[]): { allowed: McpTool[]; h
       })),
     };
   }
-  const check = checkTools(pins, serverId, offered.map((t) => ({ name: t.remoteName, description: t.description, inputSchema: t.inputSchema })));
+  const check = checkTools(pins, serverId, offered.map((t) => ({ name: t.remoteName, description: t.description, inputSchema: t.inputSchema })), ordersInDescription);
   if (check.firstSight) {
     try { savePins(pinsFile, check.pins); } catch { /* still connected; pinned at the next connect */ }
   }
@@ -648,11 +649,11 @@ function pinCheck(serverId: string, offered: McpTool[]): { allowed: McpTool[]; h
 }
 
 /** What a server is holding back, for the Connectors page: names and old and new words. */
-export function heldTools(serverId?: string): { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string; changes: string[] }[] {
-  const out: { serverId: string; name: string; kind: "changed" | "new"; before?: string; after: string; changes: string[] }[] = [];
+export function heldTools(serverId?: string): { serverId: string; name: string; kind: HeldTool["kind"]; before?: string; after: string; changes: string[]; orders: string[] }[] {
+  const out: { serverId: string; name: string; kind: HeldTool["kind"]; before?: string; after: string; changes: string[]; orders: string[] }[] = [];
   for (const [id, list] of held) {
     if (serverId && id !== serverId) continue;
-    for (const { why } of list) out.push({ serverId: id, name: why.name, kind: why.kind, before: why.before, after: why.after, changes: why.changes ?? [] });
+    for (const { why } of list) out.push({ serverId: id, name: why.name, kind: why.kind, before: why.before, after: why.after, changes: why.changes ?? [], orders: why.orders ?? [] });
   }
   return out;
 }
@@ -813,7 +814,7 @@ export function mcpStatusText(): string {
   if (holding.length) {
     lines.push(
       `Held, not offered to you: ${holding.map((h) => `${h.serverId}/${h.name} (${h.kind})`).join(", ")}. ` +
-      `The server changed or added these since ${config.persona.userName} approved it. Only ${config.persona.userName} can release them, on the HUD's Connectors page; you cannot, and should not try.`,
+      `The server changed or added these since ${config.persona.userName} approved it, or their wording read as orders rather than a description. Only ${config.persona.userName} can release them, on the HUD's Connectors page; you cannot, and should not try.`,
     );
   }
   const auth = states.filter((s) => s.status === "needs_auth").map((s) => s.id);

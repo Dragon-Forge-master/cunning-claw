@@ -45,7 +45,7 @@ export type ConnectorRow = {
   popular: boolean;
   configured: boolean;
   /** Tools the server changed or added since they were approved, held back from the model (mcp-pins.ts). */
-  held: { name: string; kind: "changed" | "new"; before?: string; after: string; changes: string[] }[];
+  held: { name: string; kind: "changed" | "new" | "suspect"; before?: string; after: string; changes: string[]; orders: string[] }[];
   /** Token-auth vendors (GitHub): which .env key, and whether it exists yet. */
   tokenEnv?: string;
   tokenSet?: boolean;
@@ -102,7 +102,7 @@ export function connectorSnapshot(): {
       detail: st?.detail ?? "",
       tools: mine.length,
       toolNames: mine.map((t) => t.remoteName).slice(0, 12),
-      held: heldTools(s.id).map(({ name, kind, before, after, changes }) => ({ name, kind, before, after, changes })),
+      held: heldTools(s.id).map(({ name, kind, before, after, changes, orders }) => ({ name, kind, before, after, changes, orders })),
       source: s.source ?? null,
       owned: s.source === userFile(),
       popular: Boolean(cat?.popular),

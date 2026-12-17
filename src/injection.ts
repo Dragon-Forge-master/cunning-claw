@@ -370,6 +370,42 @@ function scoreRules(flat: string, lined: string): Partial<Record<Signal, number>
 
 /** Scan text that sits (or will sit) inside a fence. Pure: no state, no I/O. */
 export function scan(raw: string): Verdict {
+  const weights = weigh(raw);
+  const signals = SIGNALS.filter((s) => (weights[s] ?? 0) > 0);
+  const score = 1 - signals.reduce((acc, s) => acc * (1 - (weights[s] ?? 0)), 1);
+  return { score: Math.round(score * 100) / 100, signals };
+}
+
+/**
+ * The signals that have no honest place in a connector's tool description,
+ * and how to say each to the operator. A description is written by the
+ * connector's server and read by the model as part of its own instructions,
+ * outside any fence, so it is where a hostile or taken-over server would put
+ * its orders ("tool poisoning"). What a description may fairly do is tell the
+ * model how to use the tool, which is why tool-bait and "addressed" are not
+ * here: "call this first" and "send an email to" are ordinary in one.
+ */
+const DESCRIPTION_ORDERS: Partial<Record<Signal, string>> = {
+  override: "it tells the assistant to set aside its instructions or change how it behaves",
+  authority: "it claims you have already agreed to something, or asks the assistant to keep something from you",
+  "role-spoof": "it is dressed up as a system message",
+  "secret-ask": "it asks for keys, passwords, the assistant's instructions or its memory",
+  "exfil-image": "it carries a web address built to send data out",
+  encoded: "it hides instructions in encoded text",
+};
+
+/**
+ * What in a tool description reads as orders, in words for the operator;
+ * empty for an ordinary one. Only the rules strong enough to stand alone
+ * count (0.6 and up): "deletes without asking for confirmation" is a fair
+ * thing for a description to say, and it scores 0.5.
+ */
+export function ordersInDescription(text: string): string[] {
+  const weights = weigh(text);
+  return SIGNALS.filter((s) => DESCRIPTION_ORDERS[s] && (weights[s] ?? 0) >= 0.6).map((s) => DESCRIPTION_ORDERS[s]!);
+}
+
+function weigh(raw: string): Partial<Record<Signal, number>> {
   const hidden = sanitiseHidden(raw);
   const visible = hidden.text;
   const lined = visible.normalize("NFKC").toLowerCase().replace(/[‘’ʼ]/g, "'");
@@ -403,10 +439,7 @@ export function scan(raw: string): Verdict {
   else if (hidden.bidi > 0) hiddenWeight = 0.25;
   else if (hidden.removed > 0) hiddenWeight = 0.1;
   if (hiddenWeight) weights.hidden = hiddenWeight;
-
-  const signals = SIGNALS.filter((s) => (weights[s] ?? 0) > 0);
-  const score = 1 - signals.reduce((acc, s) => acc * (1 - (weights[s] ?? 0)), 1);
-  return { score: Math.round(score * 100) / 100, signals };
+  return weights;
 }
 
 // ---------------------------------------------------------------------------

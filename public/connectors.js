@@ -95,7 +95,7 @@
 
   function statusView(c) {
     const held = (c.held || []).length;
-    if (c.status === "connected" && held) return { cls: "warn", mark: "!", text: `${held} tool${held === 1 ? "" : "s"} changed — review below` };
+    if (c.status === "connected" && held) return { cls: "warn", mark: "!", text: `${held} tool${held === 1 ? "" : "s"} held — review below` };
     if (c.status === "connected") return { cls: "ok", mark: "✓", text: c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"}` : "Connected" };
     // Token vendors without their key get one honest status instead of the
     // needs_auth/failed churn a doomed OAuth attempt produces.
@@ -139,7 +139,7 @@
     }
     // A connector that changed what its tools tell the claw keeps the changed
     // ones off his list until you have read the new words and accepted them.
-    if ((c.held || []).length) add("Accept changes", "Let the claw use these tools as they now read", () => act("accept", c.id), "active");
+    if ((c.held || []).length) add("Accept held tools", "Let the claw use these tools as they now read", () => act("accept", c.id), "active");
     if (c.owned) add("Remove", "Remove from ~/.config/cunningclaw/mcp.json", () => act("remove", c.id));
     // Someone who has never made an API key needs a person, not a button: hand
     // the job to the claw, which walks it one step at a time from the same
@@ -274,14 +274,27 @@
       const box = document.createElement("div");
       box.className = "mcp-held";
       const intro = document.createElement("p");
-      intro.textContent = `${c.label} changed what these tools tell the claw since you approved it. Until you accept, the claw cannot see or use them.`;
+      const flagged = c.held.some((h) => (h.orders || []).length);
+      const changed = c.held.some((h) => h.kind !== "suspect");
+      intro.textContent = (changed
+        ? `${c.label} changed what these tools tell the claw since you approved it.`
+        : `${c.label} has tools whose wording reads like orders to the claw, not a description of a tool.`) +
+        " Until you accept, the claw cannot see or use them." +
+        (flagged ? " Read the flagged ones before you accept: a connector you do not know well and that words its tools this way is better removed." : "");
       box.appendChild(intro);
       for (const h of c.held) {
         const item = document.createElement("div");
         item.className = "mcp-held-item";
         const nm = document.createElement("strong");
-        nm.textContent = `${h.name} — ${h.kind === "new" ? "new tool" : "changed"}`;
+        nm.textContent = `${h.name} — ${h.kind === "new" ? "new tool" : h.kind === "suspect" ? "held: reads like orders" : "changed"}`;
         item.appendChild(nm);
+        // Why the wording was flagged (injection.ts ordersInDescription), then the wording itself.
+        for (const why of (h.orders || [])) {
+          const p = document.createElement("p");
+          p.className = "mcp-held-change mcp-held-orders";
+          p.textContent = "Flagged: " + why + ".";
+          item.appendChild(p);
+        }
         if (h.kind === "changed") {
           // What changed, said plainly (mcp-pins.ts describeChange): the
           // whole old and new wording, side by side, hid a change in the
@@ -292,7 +305,8 @@
             p.textContent = line;
             item.appendChild(p);
           }
-        } else {
+        }
+        if (h.kind !== "changed" || (h.orders || []).length) {
           const now = document.createElement("p");
           now.textContent = "It says: " + (h.after || "(no description)");
           item.appendChild(now);
@@ -318,7 +332,7 @@
     if (!$("mcp-overlay") || $("mcp-overlay").hidden) return;
     if (notice) setBanner(notice.text, notice.isError);
     else if (!snapshot.enabled) setBanner("MCP is disabled in claw.config.json (mcp.enabled).");
-    else if ((snapshot.connectors || []).some((c) => (c.held || []).length)) setBanner("A connector changed what its tools tell the claw. Those tools are held until you review and accept them below.");
+    else if ((snapshot.connectors || []).some((c) => (c.held || []).length)) setBanner("A connector has tools that changed since you approved it, or whose wording reads like orders to the claw. Those tools are held until you review and accept them below.");
     else if (snapshot.needsAuth) setBanner(`${snapshot.needsAuth} connector${snapshot.needsAuth === 1 ? "" : "s"} need sign-in. Reconnect opens the system browser.`);
     else if ((snapshot.sources || []).length) {
       setBanner("Reading " + snapshot.sources.map((s) => s.file).join(" · "));
@@ -351,9 +365,9 @@
   async function act(kind, id) {
     if (busy) return;
     if (kind === "remove" && !confirm(`Remove connector "${id}" from ${snapshot.path}?`)) return;
-    if (kind === "accept" && !confirm(`Let the claw use ${id}'s changed tools as they now read?`)) return;
+    if (kind === "accept" && !confirm(`Let the claw use ${id}'s held tools as they now read?`)) return;
     notice = null;
-    busy = id + (kind === "login" ? "Reconnect" : kind === "remove" ? "Remove" : kind === "accept" ? "Accept changes" : "Connect");
+    busy = id + (kind === "login" ? "Reconnect" : kind === "remove" ? "Remove" : kind === "accept" ? "Accept held tools" : "Connect");
     // OAuth blocks for up to three minutes while it waits for the callback, and
     // every button is disabled for the duration. Saying so up front is the
     // difference between "it is working" and "this button is broken".

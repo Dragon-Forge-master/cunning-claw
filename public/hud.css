@@ -526,6 +526,7 @@ main { display: flex; flex: 1; gap: 14px; min-height: 0; position: relative; }
 }
 .mcp-held p { margin: 4px 0; overflow-wrap: anywhere; }
 .mcp-held-item { margin-top: 8px; }
+.mcp-held-orders { color: var(--red); }
 .mcp-held-item strong { color: var(--amber); font-weight: normal; letter-spacing: 0.5px; }
 .mcp-status { display: flex; align-items: center; gap: 8px; font-size: 11px; }
 .mcp-status.ok { color: var(--cyan-dim); }

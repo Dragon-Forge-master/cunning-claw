@@ -34,6 +34,12 @@ export interface PinnedTool {
    * the same wording twice as "Was" and "Now", which explained nothing.
    */
   schema?: unknown;
+  /**
+   * The operator accepted this wording on the Connectors page. A pin made on
+   * first sight has no such mark, so a description that reads as orders is
+   * still held; one the operator has read and accepted is not held again.
+   */
+  accepted?: true;
 }
 
 export interface PinFile {
@@ -50,7 +56,8 @@ export interface OfferedTool {
 
 export interface HeldTool {
   name: string;
-  kind: "changed" | "new";
+  /** "suspect": unchanged, or never seen, but its wording reads as orders to the model. */
+  kind: "changed" | "new" | "suspect";
   before?: string;
   after: string;
   hash: string;
@@ -58,6 +65,30 @@ export interface HeldTool {
   schema?: unknown;
   /** What changed, in words for the operator; empty for a new tool. */
   changes?: string[];
+  /** Why the wording reads as orders to the model, in words for the operator; absent when it does not. */
+  orders?: string[];
+}
+
+/**
+ * Says what in a tool's wording reads as orders to the model (empty: nothing).
+ * Passed in, so this file stays a leaf; mcp.ts hands over the scanner's
+ * ordersInDescription (injection.ts).
+ */
+export type Judge = (text: string) => string[];
+
+/** Every word of a tool the model would read: its description and each setting's. */
+export function toolWords(t: Pick<OfferedTool, "description" | "inputSchema">): string {
+  const out: string[] = [t.description];
+  const walk = (v: unknown, depth: number): void => {
+    if (!v || typeof v !== "object" || depth > 8) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if ((k === "description" || k === "title") && typeof x === "string") out.push(x);
+      else walk(x, depth + 1);
+    }
+  };
+  walk(t.inputSchema, 0);
+  return out.join("\n");
 }
 
 /** JSON with object keys sorted, so the same schema always hashes the same. */
@@ -81,32 +112,49 @@ export function emptyPins(): PinFile {
 /**
  * Sort a server's offered tools into those that match their pins and those
  * held. A server never seen before is trusted on first sight: the operator
- * has just chosen to add it, and every tool is pinned as it stands.
+ * has just chosen to add it, and its tools are pinned as they stand.
+ *
+ * With one exception, on first sight and after: a tool whose wording reads as
+ * orders to the model (`judge`) is held until the operator has read it and
+ * accepted it. First sight used to let every word of a new connector straight
+ * into the model's instructions, which is the one moment a hostile server is
+ * certain to be read; and a pin only ever noticed a change, so a server that
+ * was hostile from the start was never held at all. Such a tool is not
+ * pinned, so it is judged again at each connect until accepted.
  */
-export function checkTools(pins: PinFile, serverId: string, offered: OfferedTool[]): {
+export function checkTools(pins: PinFile, serverId: string, offered: OfferedTool[], judge?: Judge): {
   firstSight: boolean;
   allowed: string[];
   held: HeldTool[];
   pins: PinFile;
 } {
+  const ordersIn = (t: OfferedTool): string[] => (judge ? judge(toolWords(t)) : []);
   const known = pins.servers[serverId];
   if (!known) {
     const tools: Record<string, PinnedTool> = {};
-    for (const t of offered) tools[t.name] = { hash: fingerprint(t), description: t.description, schema: t.inputSchema };
-    return {
-      firstSight: true,
-      allowed: offered.map((t) => t.name),
-      held: [],
-      pins: { ...pins, servers: { ...pins.servers, [serverId]: { tools } } },
-    };
+    const allowed: string[] = [];
+    const held: HeldTool[] = [];
+    for (const t of offered) {
+      const orders = ordersIn(t);
+      if (orders.length) { held.push({ name: t.name, kind: "suspect", after: t.description, hash: fingerprint(t), schema: t.inputSchema, changes: [], orders }); continue; }
+      tools[t.name] = { hash: fingerprint(t), description: t.description, schema: t.inputSchema };
+      allowed.push(t.name);
+    }
+    return { firstSight: true, allowed, held, pins: { ...pins, servers: { ...pins.servers, [serverId]: { tools } } } };
   }
   const allowed: string[] = [];
   const held: HeldTool[] = [];
   for (const t of offered) {
     const hash = fingerprint(t);
     const pin = known.tools[t.name];
-    if (pin && pin.hash === hash) allowed.push(t.name);
-    else held.push({ name: t.name, kind: pin ? "changed" : "new", before: pin?.description, after: t.description, hash, schema: t.inputSchema, changes: pin ? describeChange(pin, t) : [] });
+    const same = Boolean(pin && pin.hash === hash);
+    // Wording the operator has already read and accepted is theirs to keep.
+    const orders = same && pin!.accepted ? [] : ordersIn(t);
+    if (same && !orders.length) { allowed.push(t.name); continue; }
+    held.push({
+      name: t.name, kind: same ? "suspect" : pin ? "changed" : "new", before: pin?.description, after: t.description, hash, schema: t.inputSchema,
+      changes: pin && !same ? describeChange(pin, t) : [], ...(orders.length ? { orders } : {}),
+    });
   }
   return { firstSight: false, allowed, held, pins };
 }
@@ -155,7 +203,7 @@ export function describeChange(pin: PinnedTool, now: OfferedTool): string[] {
 /** The operator accepted these: pin them as they now stand. */
 export function acceptTools(pins: PinFile, serverId: string, accepted: HeldTool[]): PinFile {
   const tools = { ...(pins.servers[serverId]?.tools ?? {}) };
-  for (const h of accepted) tools[h.name] = { hash: h.hash, description: h.after, schema: h.schema };
+  for (const h of accepted) tools[h.name] = { hash: h.hash, description: h.after, schema: h.schema, accepted: true };
   return { ...pins, servers: { ...pins.servers, [serverId]: { tools } } };
 }
 
