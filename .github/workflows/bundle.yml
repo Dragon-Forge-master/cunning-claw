@@ -95,6 +95,7 @@ jobs:
     runs-on: macos-latest
     env:
       MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+      CLAW_NO_BROWSER: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -124,6 +125,47 @@ jobs:
           MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
           MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: npm run bundle -- --target darwin-arm64 --target darwin-x64 --installer dmg --no-archive --node "${{ needs.build.outputs.node }}"
+      # The .dmg is installed and started here, in the job that built it, and
+      # is uploaded only if that passes. It used to be a job of its own
+      # (smoke-dmg), which meant asking GitHub for a second Mac machine after
+      # the first had finished: on v0.7.0 and v0.7.1 that second machine was
+      # not given within 15 minutes on four tries out of five, the job was
+      # cancelled without running a step, and the release was skipped with
+      # every installer built and tested but this one. The test is the same;
+      # it needs one Mac instead of two. This job's Node is on PATH, as it was
+      # on that runner's own image: the app is started by its own executable
+      # and its own bundled Node either way.
+      - name: Attach the .dmg and drag the app to Applications, as a user would
+        run: |
+          dmg=$(ls release/Cunning-Claw-*-mac-arm64.dmg)
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
+          test -L "$RUNNER_TEMP/dmg/Applications" || { echo "No Applications link to drag onto"; exit 1; }
+          test -f "$RUNNER_TEMP/dmg/READ ME FIRST.txt"
+          cp -R "$RUNNER_TEMP/dmg/Cunning Claw.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          plutil -lint "/Applications/Cunning Claw.app/Contents/Info.plist"
+      - name: Start it from its own executable
+        # CLAW_NO_TERMINAL: run where it stands, instead of opening Terminal on
+        # itself as a Finder launch does. That path is untested on hardware
+        # (docs/INSTALLERS.md); this checks everything after it.
+        run: |
+          CLAW_NO_TERMINAL=1 nohup "/Applications/Cunning Claw.app/Contents/MacOS/Cunning Claw" > "$RUNNER_TEMP/boot.log" 2>&1 &
+      - name: It answers as Cunning Claw and gives the HUD to nobody without the key, and keeps the owner's things in Application Support
+        run: |
+          ok=""
+          for i in $(seq 1 45); do
+            home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
+            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
+            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
+            sleep 2
+          done
+          echo "--- boot log ---"; cat "$RUNNER_TEMP/boot.log" || true
+          if [ -z "$ok" ]; then echo ".dmg smoke failed: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
+          owner="$HOME/Library/Application Support/cunningclaw"
+          test -f "$owner/.env" || { echo "No .env in $owner"; exit 1; }
+          test -f "$owner/claw.config.json" || { echo "The config was not seeded into $owner"; exit 1; }
+          if [ -e "/Applications/Cunning Claw.app/Contents/Resources/app/.env" ]; then echo ".env was written inside the app"; exit 1; fi
+          echo ".dmg smoke passed: dragged to Applications, started, answered as Cunning Claw, and gave no session without the key, and its .env is in $owner"
       - uses: actions/upload-artifact@v4
         with:
           name: installers-mac
@@ -356,50 +398,10 @@ jobs:
           if (-not (Test-Path (Join-Path $owner ".env"))) { "The uninstaller deleted the owner's folder unasked"; exit 1 }
           "Windows installer smoke passed: installed per-user, started, answered as Cunning Claw, and gave no session without the key, uninstalled, and the owner's folder kept"
 
-  smoke-dmg:
-    needs: dmg
-    runs-on: macos-latest
-    env:
-      CLAW_NO_BROWSER: "1"
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: installers-mac
-      - name: Attach the .dmg and drag the app to Applications, as a user would
-        run: |
-          dmg=$(ls Cunning-Claw-*-mac-arm64.dmg)
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
-          test -L "$RUNNER_TEMP/dmg/Applications" || { echo "No Applications link to drag onto"; exit 1; }
-          test -f "$RUNNER_TEMP/dmg/READ ME FIRST.txt"
-          cp -R "$RUNNER_TEMP/dmg/Cunning Claw.app" /Applications/
-          hdiutil detach "$RUNNER_TEMP/dmg"
-          plutil -lint "/Applications/Cunning Claw.app/Contents/Info.plist"
-      - name: Start it from its own executable
-        # CLAW_NO_TERMINAL: run where it stands, instead of opening Terminal on
-        # itself as a Finder launch does. That path is untested on hardware
-        # (docs/INSTALLERS.md); this checks everything after it.
-        run: |
-          CLAW_NO_TERMINAL=1 nohup "/Applications/Cunning Claw.app/Contents/MacOS/Cunning Claw" > "$RUNNER_TEMP/boot.log" 2>&1 &
-      - name: It answers as Cunning Claw and gives the HUD to nobody without the key, and keeps the owner's things in Application Support
-        run: |
-          ok=""
-          for i in $(seq 1 45); do
-            home=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/ || true)
-            welcome=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3900/cunningclaw.json || true)
-            if [ "$home" = "401" ] && [ "$welcome" = "200" ]; then ok=1; break; fi
-            sleep 2
-          done
-          echo "--- boot log ---"; cat "$RUNNER_TEMP/boot.log" || true
-          if [ -z "$ok" ]; then echo ".dmg smoke failed: / -> $home, /cunningclaw.json -> $welcome"; exit 1; fi
-          owner="$HOME/Library/Application Support/cunningclaw"
-          test -f "$owner/.env" || { echo "No .env in $owner"; exit 1; }
-          test -f "$owner/claw.config.json" || { echo "The config was not seeded into $owner"; exit 1; }
-          if [ -e "/Applications/Cunning Claw.app/Contents/Resources/app/.env" ]; then echo ".env was written inside the app"; exit 1; fi
-          echo ".dmg smoke passed: dragged to Applications, started, answered as Cunning Claw, and gave no session without the key, and its .env is in $owner"
-
   release:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release != '')
-    needs: [smoke, smoke-appimage, smoke-deb, smoke-windows-installer, smoke-dmg]
+    # `dmg` builds the Mac installer and tests it in the same job.
+    needs: [smoke, smoke-appimage, smoke-deb, smoke-windows-installer, dmg]
     runs-on: ubuntu-latest
     permissions:
       contents: write
