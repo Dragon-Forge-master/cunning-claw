@@ -52,7 +52,12 @@ export function stampUserMessage(text: string, now: Date, lastAt: number | null)
  * Missing that is how the heartbeat checklist came to fill the transcript.
  */
 export function unstampUserMessage(text: string): string {
-  return text.replace(/^(?:\[[^\]]* since the previous message\] )?\[\d{2}:\d{2}\] /, "");
+  return text
+    .replace(/^(?:\[[^\]]* since the previous message\] )?\[\d{2}:\d{2}\] /, "")
+    // The note that carries asides into the next message (agent.ts withAsides)
+    // is for the model. On a reloaded transcript it read as the operator's own
+    // words — "I asked … you answered …" above what they actually typed.
+    .replace(/^\[While you were busy with the last job we also spoke, outside this conversation\. [^\n]*\]\n\n/, "");
 }
 
 /**

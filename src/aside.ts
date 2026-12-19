@@ -122,11 +122,40 @@ export function asidePrompt(f: {
     `- Other long work on the books:\n${f.jobs.trim() ? f.jobs.trim().split("\n").map((l) => `  ${l}`).join("\n") : "  (none)"}`,
     `- Said earlier during this job:\n${earlier}`,
     "",
+    "What you do NOT know, and must never guess: how far the job has got, what it has done or found so far, whether it is going well, and how long is left. None of that can be seen from here. If you are asked any of it, say plainly that this part of you cannot see the job's results, give what you do know — the job, how long it has run, the tool in use this moment — and say the full account comes when the job ends. Never say it is going to plan, nearly done, finished or will be finished shortly, and never describe a step as done.",
+    "",
     "Reply in exactly one of two ways.",
-    "1. If you can answer from the facts above or from general knowledge — how it is going, what you are doing, a quick question, a bit of conversation — answer in one to three short sentences, as you would say them aloud. Never say the job is finished, and never report a result you have not been shown.",
+    "1. If you can answer from the facts above or from general knowledge — what the job is, how long it has run, a quick question, a bit of conversation — answer in one to three short sentences, as you would say them aloud.",
     "2. If it needs a tool, a file, the web, anything from the conversation, or it is a new job or a change to this one, reply with the single word QUEUE on the first line and nothing else on that line, then one short sentence telling them you will do it as soon as this job is done.",
     "Plain words only: no markdown, no lists.",
   ].join("\n");
+}
+
+/**
+ * Words that claim progress. The aside's brain cannot see the job, so any of
+ * these is invented — and on 19 Dec one was: asked "what have you done so
+ * far" mid-download, it said "I am currently running the necessary commands
+ * to swap out the files, sir. Everything is proceeding according to plan. It
+ * should be finished shortly." Nothing had been swapped and the download had
+ * already failed. The prompt now forbids it; this is the lock behind the
+ * prompt, because a model told not to guess still sometimes does.
+ */
+const CLAIMS_PROGRESS = new RegExp(
+  "according to plan|going (?:well|smoothly|fine|great|nicely)|on track|as (?:planned|expected)|" +
+  "(?:nearly|almost|just about) (?:done|finished|there|complete)|(?:finished|done|completed?|ready) (?:shortly|soon|in a (?:moment|minute))|\\bshortly\\b|" +
+  "won'?t be (?:long|much longer)|" +
+  "\\bI(?: have|'ve| am|'m)? (?:already |now |just |currently |successfully )*(?:done|finished|completed|swapped|deleted|removed|installed|downloaded|moved|sent|saved|running the|executing|swapping|deleting|installing|downloading)",
+  "i",
+);
+
+export function claimsProgress(text: string): boolean {
+  return CLAIMS_PROGRESS.test(text);
+}
+
+/** What is actually known about the job, in our own words: the answer when the model's own cannot be trusted. */
+export function factualLine(f: { owner: string; forMs: number; tool: string }): string {
+  const tool = plainTool(f.tool);
+  return `I can't see the job's results from this side, ${f.owner}. It has been running for ${minutes(f.forMs)}${tool ? `, and I'm in the ${tool} tool at the moment` : ""}. You'll have the full account when it ends.`;
 }
 
 export function parseReply(text: string): { queue: boolean; say: string } {
@@ -208,10 +237,15 @@ export function createAsides(deps: AsideDeps) {
       if (!deps.flight().busy) drain();
       return;
     }
-    earlier.push({ question: message, answer: parsed.say });
+    // An answer that claims progress is replaced by what is actually known.
+    const now = deps.flight();
+    const said = claimsProgress(parsed.say)
+      ? factualLine({ owner: deps.addressed(), forMs: now.busy ? now.forMs : flight.forMs, tool: now.busy ? now.tool : "" })
+      : parsed.say;
+    earlier.push({ question: message, answer: said });
     if (earlier.length > 6) earlier.shift();
-    deps.note(message, parsed.say);
-    deps.say({ question: message, answer: parsed.say, queued: false });
+    deps.note(message, said);
+    deps.say({ question: message, answer: said, queued: false });
   }
 
   return {

@@ -69,3 +69,13 @@ test("the loop's automatic nudges never show as operator bubbles", () => {
   ], END);
   assert.deepEqual(shown.map((t) => t.role + ":" + t.text), ["user:hello", "assistant:Hello, sir."]);
 });
+
+test("the note that carries asides to the model is not shown as the operator's own words", async () => {
+  // Found 19 Dec in a pasted transcript: after a reload the operator's
+  // message read "[While you were busy … I asked: … you answered: …]" above
+  // what they had typed.
+  const { unstampUserMessage } = await import("./when.js");
+  const stored = '[21:04] [While you were busy with the last job we also spoke, outside this conversation. I asked: "what have you done so far" — you answered: "I can\'t see the results, sir."]\n\ntest that Gemma AI';
+  assert.equal(unstampUserMessage(stored), "test that Gemma AI");
+  assert.equal(unstampUserMessage("[21:04] [While I think of it] buy milk"), "[While I think of it] buy milk", "only the claw's own note is taken off");
+});

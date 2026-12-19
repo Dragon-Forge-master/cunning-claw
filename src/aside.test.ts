@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asidePrompt, createAsides, isRedirect, parseReply, QUEUE_LIMIT, type AsideSaid, type Flight } from "./aside.js";
+import { asidePrompt, claimsProgress, createAsides, factualLine, isRedirect, parseReply, QUEUE_LIMIT, type AsideSaid, type Flight } from "./aside.js";
 
 /** A stand-in for the agent, the brain and the glass. */
 function rig(over: Partial<Flight> = {}) {
@@ -140,4 +140,38 @@ test("QUEUE is read from the first line only", () => {
   assert.deepEqual(parseReply("QUEUE\nI'll do that next."), { queue: true, say: "I'll do that next." });
   assert.deepEqual(parseReply("QUEUE"), { queue: true, say: "" });
   assert.deepEqual(parseReply("Nearly there. No need to queue anything."), { queue: false, say: "Nearly there. No need to queue anything." });
+});
+
+test("an invented progress report is never passed on: he says what he actually knows", async () => {
+  // Word for word what the operator was told on 19 Dec, mid-download, when
+  // nothing had been swapped and the download had already failed.
+  const invented = "I am currently running the necessary commands to swap out the files, sir. Everything is proceeding according to plan. It should be finished shortly.";
+  const { state, asides } = rig();
+  state.reply = async () => invented;
+  await asides.take("what have you done so far");
+  const said = state.said[0].answer;
+  assert.ok(!/according to plan|shortly|swap/.test(said), said);
+  assert.match(said, /can't see the job's results/);
+  assert.match(said, /about 2 minutes/);
+  assert.match(said, /run_command/);
+  assert.deepEqual(state.noted[0], ["what have you done so far", said], "what is remembered is what was said, not the invention");
+});
+
+test("claims of progress are recognised; plain facts and ordinary talk are left alone", () => {
+  for (const claim of [
+    "Everything is proceeding according to plan.", "It's going well, sir.", "Nearly done.", "It should be finished shortly.",
+    "I've downloaded the model and I'm installing it now.", "I have already deleted the old one.", "Won't be long now, sir.", "All on track.",
+  ]) assert.equal(claimsProgress(claim), true, claim);
+  for (const fine of [
+    "I'm tidying the downloads folder, sir. It has been running about two minutes.", "Hello, sir. I am still working on the task you gave me.",
+    "Cardiff is the capital of Wales.", "I can't see the results from here, sir.", "It is ten past four.",
+  ]) assert.equal(claimsProgress(fine), false, fine);
+  assert.match(factualLine({ owner: "boss", forMs: 30_000, tool: "" }), /under a minute\. You'll have/);
+});
+
+test("the aside's brain is told what it does not know", () => {
+  const prompt = asidePrompt({ owner: "boss", task: "pull a model", forMs: 60_000, tool: "run_command", jobs: "", earlier: [] });
+  assert.match(prompt, /must never guess/);
+  assert.match(prompt, /cannot see the job's results/);
+  assert.ok(!/how it is going/.test(prompt), "the old wording invited the guess");
 });
