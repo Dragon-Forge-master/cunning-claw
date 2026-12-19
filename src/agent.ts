@@ -846,6 +846,8 @@ function sameAccount(a: BrainSpec, b: BrainSpec): boolean {
   return brainKeyEnv(a) === brainKeyEnv(b) && (a.baseUrl ?? "") === (b.baseUrl ?? "");
 }
 
+const brainNotesSaid = new Set<string>();
+
 async function callBrain(
   spec: BrainSpec,
   _events: AgentEvents,
@@ -875,6 +877,11 @@ async function callBrain(
       onText,
       signal,
     });
+    // Said once per process, not once per call: a fact about the machine, not about this turn.
+    if (completion.note && !brainNotesSaid.has(completion.note)) {
+      brainNotesSaid.add(completion.note);
+      _events.emit("notice", { message: completion.note });
+    }
     return {
       content: completion.blocks as Anthropic.ContentBlock[],
       toolUses: completion.toolUses,

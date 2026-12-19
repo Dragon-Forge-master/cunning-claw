@@ -108,6 +108,8 @@ test("the turn loop: quiet heartbeats leave no trace, silence is answered, a fai
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
+      // An offline runtime is first asked what it has (src/local-model.ts); this one has nothing to add.
+      if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); return void res.end('{"data":[]}'); }
       requests++;
       bodies.push(body);
       const next = replies.shift() ?? "";
@@ -239,6 +241,8 @@ test("stop means stop: a stopped turn never touches the next turn's history or b
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
+      // An offline runtime is first asked what it has (src/local-model.ts); this one has nothing to add.
+      if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); return void res.end('{"data":[]}'); }
       requests++;
       const msgs = JSON.parse(body).messages;
       const last = String(msgs[msgs.length - 1]?.content ?? "");

@@ -338,6 +338,8 @@ test("a turn on a dieting claw: roster first, schema after load_tools, guessed c
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
+      // An offline runtime is first asked what it has (src/local-model.ts); this one has nothing to add.
+      if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); return void res.end('{"data":[]}'); }
       if (req.url?.startsWith("/v1/")) {
         bodies.push(JSON.parse(body));
         const delta = replies.shift() ?? { content: "" };

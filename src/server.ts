@@ -7,6 +7,8 @@ import { boxes as remoteBoxes } from "./remote.js";
 import { brainHasKey } from "./brain.js";
 import { ELEVEN_KEY_ENV, listElevenVoices } from "./voice-cloud.js";
 import { createAddressed } from "./addressed.js";
+import { installedModels, pickLocalModel } from "./local-model.js";
+import { openAiEndpoint } from "./brain.js";
 import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
@@ -788,10 +790,25 @@ app.post("/api/welcome/local", async (_req, res) => {
       message: "Nothing answered on this machine's Ollama port. Install Ollama from ollama.com, run `ollama pull llama3.2`, then press this again.",
     });
   }
-  if (!brainCatalog().some((b) => b.id === "local")) return res.status(400).json({ ok: false, message: "No local brain is in this install's roster." });
+  const local = brainCatalog().find((b) => b.id === "local");
+  if (!local) return res.status(400).json({ ok: false, message: "No local brain is in this install's roster." });
+  // Ollama answering is not Ollama having a model. Setup used to say "chosen"
+  // on an empty runtime, and the first message then failed; and it never said
+  // which model would be used when the one the roster names was not there.
+  const base = openAiEndpoint(local);
+  const have = await installedModels(base.baseUrl);
+  const use = pickLocalModel(base.model, have);
+  if (have.length && !have.includes(use)) {
+    return res.status(400).json({ ok: false, message: "Ollama is running but has no model to talk with yet. Run `ollama pull llama3.2`, then press this again." });
+  }
   markLocalReady();
   pinBrain("local");
-  res.json({ ok: true, message: "Ollama answered. The offline brain is chosen — nothing you say leaves this machine." });
+  res.json({
+    ok: true,
+    message: have.length
+      ? `Ollama answered, and it has ${use}. The offline brain is chosen — nothing you say leaves this machine.`
+      : "Ollama answered. The offline brain is chosen — nothing you say leaves this machine.",
+  });
 });
 
 app.post("/api/welcome/owner", (req, res) => {

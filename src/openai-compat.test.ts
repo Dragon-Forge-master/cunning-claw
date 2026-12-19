@@ -272,6 +272,8 @@ test("a call that offers no tools sends no tools key at all", async () => {
     let raw = "";
     req.on("data", (c) => { raw += c; });
     req.on("end", () => {
+      // An offline runtime is first asked what it has (src/local-model.ts).
+      if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); return void res.end(JSON.stringify({ data: [{ id: "local-model" }] })); }
       bodies.push(JSON.parse(raw));
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Half way." } }], usage: { prompt_tokens: 3, completion_tokens: 2 } }));
@@ -288,5 +290,80 @@ test("a call that offers no tools sends no tools key at all", async () => {
     assert.ok(Array.isArray(bodies[1].tools) && bodies[1].tools.length > 0);
   } finally {
     server.close();
+  }
+});
+
+/** A stand-in Ollama: a list of installed models, and a chat endpoint that behaves as told. */
+async function standInOllama(installed: string[], chat: (body: any, res: http.ServerResponse) => void) {
+  const bodies: any[] = [];
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => { raw += c; });
+    req.on("end", () => {
+      if (req.method === "GET" && req.url === "/v1/models") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return void res.end(JSON.stringify({ object: "list", data: installed.map((id) => ({ id, object: "model" })) }));
+      }
+      const body = JSON.parse(raw);
+      bodies.push(body);
+      chat(body, res);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  return { url, bodies, close: () => server.close() };
+}
+/** Streams, as Ollama does when asked to. */
+const says = (res: http.ServerResponse, content: string) => {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  res.end(`data: ${JSON.stringify({ choices: [{ delta: { role: "assistant", content }, index: 0 }] })}\n\ndata: [DONE]\n\n`);
+};
+const localSpec = (url: string) => ({ id: "local", label: "Local", provider: "openai", model: "llama3.2:latest", baseUrl: url }) as any;
+
+test("the offline brain asks for a model the machine has, and says so when it is not the one named", async () => {
+  // Found 19 Dec: the operator had pulled Gemma, the roster names
+  // llama3.2:latest, and every offline turn died on Ollama's 404.
+  const srv = await standInOllama(["nomic-embed-text:latest", "gemma4:latest"], (body, res) => {
+    if (body.model !== "gemma4:latest") { res.writeHead(404); return void res.end(JSON.stringify({ error: { message: `model "${body.model}" not found` } })); }
+    says(res, "Hello from Gemma.");
+  });
+  try {
+    const done = await completeOpenAi({ spec: localSpec(srv.url), system: "s", history: [{ role: "user", content: "hello" }], onText: () => {} });
+    assert.equal(done.text, "Hello from Gemma.");
+    assert.equal(srv.bodies.at(-1).model, "gemma4:latest", "not the embedding model, and not the one that is absent");
+    assert.match(done.note ?? "", /llama3\.2:latest.*not on this machine.*gemma4:latest/);
+  } finally {
+    srv.close();
+  }
+});
+
+test("when the machine has the model the roster names, that is the one used, and nothing is said", async () => {
+  const srv = await standInOllama(["gemma4:latest", "llama3.2:latest"], (_body, res) => says(res, "Hello."));
+  try {
+    const done = await completeOpenAi({ spec: localSpec(srv.url), system: "s", history: [{ role: "user", content: "hello" }], onText: () => {} });
+    assert.equal(srv.bodies.at(-1).model, "llama3.2:latest");
+    assert.equal(done.note, undefined);
+  } finally {
+    srv.close();
+  }
+});
+
+test("an offline model that cannot use tools still talks, and the operator is told what it cannot do", async () => {
+  // Ollama's own refusal, word for word, for a model with no tool template.
+  const srv = await standInOllama(["gemma4:latest"], (body, res) => {
+    if ("tools" in body) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      return void res.end(JSON.stringify({ error: { message: "registry.ollama.ai/library/gemma4:latest does not support tools", type: "api_error" } }));
+    }
+    says(res, "I can talk, at least.");
+  });
+  try {
+    const spec = { ...localSpec(srv.url), model: "gemma4:latest" };
+    const done = await completeOpenAi({ spec, system: "s", history: [{ role: "user", content: "hello" }], onText: () => {} });
+    assert.equal(done.text, "I can talk, at least.");
+    assert.equal("tools" in srv.bodies.at(-1), false, "asked again without tools");
+    assert.match(done.note ?? "", /cannot use tools.*talk but not act.*ollama pull llama3\.2/);
+  } finally {
+    srv.close();
   }
 });

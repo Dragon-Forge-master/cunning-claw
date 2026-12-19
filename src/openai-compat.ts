@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { resolveLocalModel } from "./local-model.js";
 import { config } from "./config.js";
 import { openAiEndpoint, isLocalEndpoint, type BrainSpec } from "./brain.js";
 import { toolDefinitions } from "./tools.js";
@@ -198,6 +199,8 @@ export type OpenAiCompletion = {
   blocks: Anthropic.ContentBlock[];
   toolUses: { id: string; name: string; input: unknown }[];
   usage?: { inputTokens: number; outputTokens: number };
+  /** Something the operator should be told about this call, in plain words; the agent says it once. */
+  note?: string;
 };
 
 export async function completeOpenAi(opts: {
@@ -220,8 +223,15 @@ export async function completeOpenAi(opts: {
     throw new Error(`Missing ${brain.apiKeyEnv} for the OpenAI-compatible provider.`);
   }
 
-  const payload = {
-    model: brain.model,
+  // An offline runtime is asked for a model it actually has (src/local-model.ts).
+  const model = isLocalEndpoint(brain.baseUrl) ? await resolveLocalModel(brain.baseUrl, brain.model) : brain.model;
+  let note: string | undefined;
+  if (model !== brain.model) {
+    note = `The offline model this install names (${brain.model}) is not on this machine, so I am using ${model}, which is.`;
+  }
+
+  let payload: Record<string, unknown> = {
+    model,
     max_tokens: opts.spec.maxTokens ?? config.maxTokens,
     // An aside (agent.quickAnswer) offers no tools at all, and several
     // servers reject an empty list outright, so the key is left off instead.
@@ -261,17 +271,30 @@ export async function completeOpenAi(opts: {
   let res = await post({ ...payload, stream: true });
 
   if (!res.ok) {
-    const detail = await res.text();
-    // Some local servers refuse stream+tools. Fall back once, non-streaming.
-    if (res.status === 400 || res.status === 422) {
-      res = await post({ ...payload, stream: false });
-      if (!res.ok) {
-        const again = await res.text();
-        throw new Error(`OpenAI-compatible API ${res.status}: ${again.slice(0, 400)}`);
-      }
-      return fromNonStream(await res.json(), opts.onText);
+    let detail = await res.text();
+    // Some offline models cannot call tools at all (Ollama: "does not support
+    // tools"). Refusing to speak for that reason leaves the operator with a
+    // dead brain and an error; he can still talk, so he talks, and says once
+    // what he cannot do and which model would fix it.
+    if ((res.status === 400 || res.status === 422) && "tools" in payload && /does not support tools|tool.{0,20}not supported/i.test(detail)) {
+      const { tools: _dropped, ...bare } = payload;
+      payload = bare;
+      note = `${note ? `${note} ` : ""}This offline model (${model}) cannot use tools, so I can talk but not act: no files, no browser, no commands. For an offline brain that can, run \`ollama pull llama3.2\` and pick it.`;
+      res = await post({ ...payload, stream: true });
+      if (!res.ok) detail = await res.text();
     }
-    throw new Error(`OpenAI-compatible API ${res.status}: ${detail.slice(0, 400)}`);
+    if (!res.ok) {
+      // Some local servers refuse stream+tools. Fall back once, non-streaming.
+      if (res.status === 400 || res.status === 422) {
+        res = await post({ ...payload, stream: false });
+        if (!res.ok) {
+          const again = await res.text();
+          throw new Error(`OpenAI-compatible API ${res.status}: ${again.slice(0, 400)}`);
+        }
+        return { ...fromNonStream(await res.json(), opts.onText), note };
+      }
+      throw new Error(`OpenAI-compatible API ${res.status}: ${detail.slice(0, 400)}`);
+    }
   }
 
   if (!res.body) {
@@ -330,12 +353,12 @@ export async function completeOpenAi(opts: {
     }
   }
 
-  return assemble(text, [...calls.values()].map((c, i) => ({
+  return { ...assemble(text, [...calls.values()].map((c, i) => ({
     id: c.id || `call_${i}`,
     name: c.name,
     arguments: c.arguments,
     extra: c.extra,
-  })), usage);
+  })), usage), note };
 }
 
 function parseToolArgs(raw: string): unknown {
