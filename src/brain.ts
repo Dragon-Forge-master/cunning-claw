@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { knownLocalModel } from "./local-model.js";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { config, DATA_DIR } from "./config.js";
@@ -125,7 +126,7 @@ export function pinBrain(id: string | null): string {
   }
   pinId = spec.id;
   savePin();
-  return `Pinned to ${spec.label} (${spec.provider} / ${spec.model}). Heartbeat still uses ${heartbeatBrainId()}. Fallbacks will not fire while pinned.`;
+  return `Pinned to ${describeBrain(spec)}. Heartbeat still uses ${heartbeatBrainId()}. Fallbacks will not fire while pinned.`;
 }
 
 /**
@@ -293,8 +294,20 @@ export function shouldFailOver(err: unknown, routed: boolean): boolean {
   return /OpenAI-compatible API (400|404|422)\b/.test(m);
 }
 
+/**
+ * The model a brain will really use, for everything that shows or says it.
+ * A cloud brain's is the one in the roster. An offline brain's is whichever
+ * model the runtime has (src/local-model.ts), which may not be the one the
+ * roster names — and a screen that names a model he is not using is a lie.
+ */
+export function shownModel(spec: BrainSpec): string {
+  if (spec.provider !== "openai") return spec.model;
+  const { baseUrl, model } = openAiEndpoint(spec);
+  return isLocalEndpoint(baseUrl) ? knownLocalModel(baseUrl, model) : spec.model;
+}
+
 export function describeBrain(spec: BrainSpec): string {
-  return `${spec.label} (${spec.provider} / ${spec.model})`;
+  return `${spec.label} (${spec.provider} / ${shownModel(spec)})`;
 }
 
 export function catalogStatus() {
@@ -308,7 +321,7 @@ export function catalogStatus() {
       id: active.id,
       label: active.label,
       provider: active.provider,
-      model: active.model,
+      model: shownModel(active),
       ready: brainHasKey(active),
       source: pinnedBrainId() ? "pin" : "auto",
     },
@@ -316,7 +329,7 @@ export function catalogStatus() {
       id: b.id,
       label: b.label,
       provider: b.provider,
-      model: b.model,
+      model: shownModel(b),
       ready: brainHasKey(b),
       // The picker shows what a choice costs, so the expensive one is a
       // deliberate decision rather than the nearest button.
@@ -372,7 +385,7 @@ export function bootBrainLines(): string[] {
 /** The banner's brain field: the brain turns will actually use, and whether a pin chose it. */
 export function bannerBrain(): string {
   const active = pickBrain("user");
-  return `${active.id} · ${active.model}${pinnedBrainId() ? " (PINNED)" : ""}`;
+  return `${active.id} · ${shownModel(active)}${pinnedBrainId() ? " (PINNED)" : ""}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -384,7 +397,7 @@ export function activeProvider(): BrainProvider {
 }
 
 export function brainLabel(): string {
-  return pickBrain("user").model;
+  return shownModel(pickBrain("user"));
 }
 
 export function brainReady(): boolean {

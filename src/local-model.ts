@@ -53,10 +53,31 @@ export async function installedModels(baseUrl: string, fetchFn: FetchLike = fetc
   return models;
 }
 
+const inFlight = new Set<string>();
+
+/**
+ * The model that will be used, as far as is known without waiting: for the
+ * glass, which shows a brain's model in a dozen places and cannot await any
+ * of them. Before this, the picker and telemetry went on showing the name in
+ * the config (llama3.2:latest) while every turn ran on the model that was
+ * actually installed — so on 19 Dec the operator, looking at the HUD,
+ * reasonably concluded it was "not looking for Gemma". Asking refreshes the
+ * list in the background when it is stale, so the next look is right.
+ */
+export function knownLocalModel(baseUrl: string, wanted: string, fetchFn: FetchLike = fetch, now: () => number = Date.now): string {
+  const kept = cache.get(baseUrl);
+  if ((!kept || now() - kept.at >= KEEP_MS) && !inFlight.has(baseUrl)) {
+    inFlight.add(baseUrl);
+    void installedModels(baseUrl, fetchFn, now).catch(() => []).finally(() => inFlight.delete(baseUrl));
+  }
+  return kept ? pickLocalModel(wanted, kept.models) : wanted;
+}
+
 export async function resolveLocalModel(baseUrl: string, wanted: string, fetchFn: FetchLike = fetch): Promise<string> {
   return pickLocalModel(wanted, await installedModels(baseUrl, fetchFn));
 }
 
 export function forgetLocalModelsForTests(): void {
   cache.clear();
+  inFlight.clear();
 }

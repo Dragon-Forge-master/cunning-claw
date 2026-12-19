@@ -30,3 +30,18 @@ test("the list is asked for once and kept briefly; a dead runtime or odd names g
   assert.equal(calls, 2, "asked again once the half minute is up: a model pulled meanwhile is found");
   assert.deepEqual(await installedModels("http://127.0.0.1:2/v1", (async () => { throw new Error("ECONNREFUSED"); }) as any, () => clock), []);
 });
+
+test("the glass is told the model actually in use, without waiting, and catches up by itself", async () => {
+  // Found 19 Dec: every turn ran on gemma4:12b while the picker and telemetry
+  // still read llama3.2:latest, so the operator took it for "not looking for Gemma".
+  forgetLocalModelsForTests();
+  const { knownLocalModel } = await import("./local-model.js");
+  let calls = 0;
+  const ollama = (async () => { calls++; return new Response(JSON.stringify({ data: [{ id: "gemma4:12b" }] })); }) as any;
+  const base = "http://127.0.0.1:9/v1";
+  assert.equal(knownLocalModel(base, "llama3.2:latest", ollama), "llama3.2:latest", "nothing known yet: the configured name, and a look is started");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(knownLocalModel(base, "llama3.2:latest", ollama), "gemma4:12b");
+  assert.equal(calls, 1, "asked once, not once per place the name is shown");
+});
