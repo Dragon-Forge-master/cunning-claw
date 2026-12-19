@@ -40,6 +40,7 @@
         <button id="preview-toggle" class="ctl" title="In-HUD browser viewport">VIEWPORT</button>
         <button id="font-toggle" class="ctl" title="Reading face: HUD, plain or dyslexia-friendly" aria-haspopup="menu" aria-expanded="false">Aa</button>
         <button id="tts-toggle" class="ctl active" title="Voice output">VOICE</button>
+        <button id="voice-pick" class="ctl" aria-haspopup="menu" aria-expanded="false" title="Which voice he speaks with">LOCAL</button>
         <button id="voice-speed" class="ctl" title="How fast he speaks. Click to change.">1.0×</button>
         <button id="wake-toggle" class="ctl" title="Always listening for 'Claw'">WAKE</button>
         <button id="say-toggle" class="ctl" title="Answer approval cards by voice: say 'approve' and the two words on the card">SAY</button>
@@ -67,6 +68,7 @@
         <div id="route-chip"></div>
         <div id="spend-chip"></div>
         <div id="ears-chip" title="Which speech-to-text hears the mic"></div>
+        <div id="voice-chip" title="Which voice he speaks with"></div>
       </section>
 
       <section id="chat-panel">
@@ -232,6 +234,7 @@
   <script src="app.js"></script>
   <script src="connectors.js"></script>
   <script src="links.js"></script>
+  <script src="voice-menu.js"></script>
   <script src="learn.js"></script>
   <script src="pocket-pair.js"></script>
   <script src="updates.js"></script>

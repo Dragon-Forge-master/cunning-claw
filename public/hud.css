@@ -238,6 +238,12 @@ main { display: flex; flex: 1; gap: 14px; min-height: 0; position: relative; }
 #ears-chip { font-size: 10px; letter-spacing: 2px; min-height: 13px; color: var(--cyan-dim); }
 #ears-chip.cloud { color: var(--amber); }
 #ears-chip.off { opacity: 0.5; }
+/* The voice chip is empty while he speaks from this machine, and amber when his words go to a cloud voice. */
+#voice-chip { font-size: 10px; letter-spacing: 2px; min-height: 13px; color: var(--cyan-dim); }
+#voice-chip.cloud { color: var(--amber); }
+#voice-pick.cloud { color: var(--amber); border-color: var(--amber); }
+.voice-menu { max-width: 292px; max-height: 60vh; overflow-y: auto; }
+.voice-menu-note { margin: 6px 4px; font-size: 10px; line-height: 1.5; color: var(--cyan-dim); }
 
 ::-webkit-scrollbar { width: 5px; }
 ::-webkit-scrollbar-thumb { background: var(--cyan-dim); }

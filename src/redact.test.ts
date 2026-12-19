@@ -23,6 +23,8 @@ const SAMPLES: [string, string][] = [
   ["slack", "xoxb-123456789012-abcdefghijklmnop"],
   ["stripe", "sk_live_51H8xKfGhIjKlMnOpQrStUvWx"], // gitleaks:allow (synthetic fixture)
   ["openrouter", "sk-or-v1-0123456789abcdef0123456789abcdef"],
+  // Built here, so no ElevenLabs-shaped literal sits in the source: sk_ and 48 hex.
+  ["elevenlabs", "sk_" + "0123456789abcdef".repeat(3)],
   ["jwt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dQw4w9WgXcQabcdefgh"], // gitleaks:allow (synthetic fixture)
 ];
 

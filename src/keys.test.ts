@@ -80,7 +80,7 @@ test("the voice passphrase is set from the Keys page, never shown back, and refu
 });
 
 test("keys: each 'where to get it' link is an https page on the provider's own site, and every X key has one", () => {
-  const hosts = ["openrouter.ai", "aistudio.google.com", "platform.openai.com", "console.anthropic.com", "t.me", "discord.com", "replicate.com", "github.com", "resend.com", "developer.x.com"];
+  const hosts = ["openrouter.ai", "aistudio.google.com", "platform.openai.com", "console.anthropic.com", "t.me", "discord.com", "replicate.com", "github.com", "resend.com", "developer.x.com", "elevenlabs.io"];
   const linked = KEY_ROSTER.filter((k) => k.where);
   assert.ok(linked.length >= 13, `${linked.length} keys say where they are made`);
   for (const k of linked) {

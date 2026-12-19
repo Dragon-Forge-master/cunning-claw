@@ -6,6 +6,8 @@ import { addressed, config, HOME_ROOT } from "./config.js";
 import { hasBin, host, missing, POWERSHELL, psArgs } from "./platform.js";
 import * as win from "./windows.js";
 import { privateTmp } from "./private-tmp.js";
+import { createMeter, levelsOf, LEVEL_HZ } from "./voice-level.js";
+import { ELEVEN_KEY_ENV, ELEVEN_RATE, streamEleven, validVoiceId } from "./voice-cloud.js";
 
 let enabled = config.voice.enabled;
 
@@ -101,6 +103,32 @@ function tell(state: SpeakingState): void {
 function begin(text: string): void {
   spokenText = text;
   announce = true;
+  utterance++;
+  sent = 0;
+}
+
+/**
+ * The voice's loudness, sent ahead of the sound so the reactor can move with
+ * it (src/voice-level.ts). `seq` names the utterance and `at` is where this
+ * batch starts in it, because a neural engine synthesises faster than it
+ * plays: the HUD lays the batches on a clock that starts when the first one
+ * lands. Injected like onSpeaking — this file stays a leaf.
+ */
+export type VoiceLevels = { seq: number; at: number; hz: number; levels: number[] };
+let levelListener: (batch: VoiceLevels) => void = () => {};
+let utterance = 0;
+let sent = 0;
+
+export function onLevels(fn: ((batch: VoiceLevels) => void) | null): void {
+  levelListener = fn ?? (() => {});
+}
+
+/** `seq` is passed in so a batch from an utterance already cut off is dropped, not drawn. */
+function sendLevels(seq: number, levels: number[]): void {
+  if (!levels.length || seq !== utterance) return;
+  const batch = { seq, at: sent, hz: LEVEL_HZ, levels };
+  sent += levels.length;
+  try { levelListener(batch); } catch { /* a listener's fault must not break speech */ }
 }
 
 /** Child processes are spawned through this so the tests can stand in for audio. */
@@ -250,7 +278,8 @@ export async function detect(): Promise<{ engine: VoiceEngine; detail: string; p
 }
 
 export async function isAvailable(): Promise<boolean> {
-  return (await detect()).engine !== "none";
+  // A chosen cloud voice is a voice, on a machine with no engine of its own too.
+  return (await detect()).engine !== "none" || cloudStatus().ready;
 }
 
 export function isEnabled(): boolean {
@@ -325,6 +354,10 @@ export function react(event: string, data: unknown): void {
  */
 function halt(): void {
   const wasSpeaking = active.length > 0;
+  // A cloud voice still on its way is stopped at the source: nothing more is
+  // fetched, and what has arrived is never played.
+  cloudFetch?.abort();
+  cloudFetch = null;
   for (const proc of active) {
     try { proc.stdout?.unpipe(); } catch { /* noop */ }
     try { proc.stdin?.destroy(); } catch { /* noop */ }
@@ -432,6 +465,10 @@ function speakWithPiperStream(text: string, model: string, player: string): void
   });
 
   synth.stdout.pipe(play.stdin);
+  // The same samples, read on their way past, for the reactor.
+  const meter = createMeter(piper.sampleRate);
+  const seq = utterance;
+  synth.stdout.on("data", (c: Buffer) => sendLevels(seq, meter.push(c)));
   synth.stdin.end(text);
 
   track([synth, play]);
@@ -462,6 +499,7 @@ function speakWithPiperFile(text: string, model: string, player: string): void {
   );
   swallow(synth);
   const chunks: Buffer[] = [];
+  const seq = utterance;
   synth.stdout.on("data", (c: Buffer) => chunks.push(c));
   synth.stdin.end(text);
 
@@ -483,6 +521,7 @@ function speakWithPiperFile(text: string, model: string, player: string): void {
     }
     const play = spawnProc(player, [wav], { stdio: "ignore" });
     swallow(play);
+    sendLevels(seq, levelsOf(pcm, piper.sampleRate));
     play.on("error", (err) => {
       console.error(`Voice playback failed (${player}): ${err.message}`);
       try { fs.unlinkSync(wav); } catch { /* noop */ }
@@ -534,7 +573,8 @@ function speakWithSay(text: string, voice = sayVoice()): void {
 export async function speak(text: string): Promise<void> {
   if (!enabled || !text) return;
   const { engine, detail, player } = await detect();
-  if (engine === "none") {
+  // No engine on this machine is only the end of it when no cloud voice was chosen.
+  if (engine === "none" && !cloudStatus().ready) {
     console.error(`Voice produced no audio: ${detail}`);
     return;
   }
@@ -545,17 +585,151 @@ export async function speak(text: string): Promise<void> {
 
   halt();
   begin(clean);
+  const local = () => {
+    try {
+      const model = resolveModel();
+      if (engine === "piper" && model && player) speakWithPiper(clean, model, player);
+      else if (engine === "say") speakWithSay(clean);
+      else if (engine === "sapi") speakWithSapi(clean);
+      else if (engine === "spd-say") speakWithSpd(clean);
+      else console.error(`Voice produced no audio: ${detail}`);
+    } catch (err) {
+      console.error(`Voice: engine vanished mid-run: ${(err as Error).message}`);
+    } finally {
+      settle(); // nothing spawned is "not speaking", including after the halt
+    }
+  };
+  if (cloudStatus().ready) {
+    settle();
+    void speakWithCloud(clean, local);
+  } else local();
+}
+
+// --- The cloud voice (src/voice-cloud.ts) --------------------------------------
+// Chosen by the operator, never by default: `on` and the voice come from the
+// HUD's preferences through setCloud, the key from the Keys page. With either
+// missing, every word is spoken on this machine exactly as before.
+
+let cloud: { on: boolean; voiceId: string } = { on: false, voiceId: "" };
+let cloudFetch: AbortController | null = null;
+let cloudFetchFn: typeof fetch | null = null;
+
+export function setCloud(next: { on: boolean; voiceId: string }): void {
+  cloud = { on: next.on === true, voiceId: validVoiceId(next.voiceId) ? next.voiceId : "" };
+}
+
+/** `ready` is the only thing that sends words away: switched on, a voice picked, a key saved. */
+export function cloudStatus(): { on: boolean; keySet: boolean; voiceId: string; ready: boolean } {
+  const keySet = Boolean(process.env[ELEVEN_KEY_ENV]?.trim());
+  return { on: cloud.on, keySet, voiceId: cloud.voiceId, ready: cloud.on && keySet && Boolean(cloud.voiceId) };
+}
+
+export function setFetchForTests(fn: typeof fetch | null): void {
+  cloudFetchFn = fn;
+}
+
+/**
+ * Told when the cloud voice could not speak and the local one stepped in —
+ * once per reason, not once per sentence. Injected, like the other listeners.
+ */
+let faultListener: (message: string) => void = () => {};
+let lastFault = "";
+export function onCloudFault(fn: ((message: string) => void) | null): void {
+  faultListener = fn ?? (() => {});
+  lastFault = "";
+}
+
+/** How this machine plays sound it is handed: a pipe where one exists, a file where it does not. */
+type CloudPlayer = { kind: "pipe"; bin: string; args: string[] } | { kind: "file"; bin: string };
+let cloudPlayerForTests: CloudPlayer | null | undefined;
+/** Which player the cloud voice uses depends on the machine; a test says which. */
+export function setCloudPlayerForTests(p: CloudPlayer | null | undefined): void {
+  cloudPlayerForTests = p;
+}
+
+async function cloudPlayer(): Promise<CloudPlayer | null> {
+  if (cloudPlayerForTests !== undefined) return cloudPlayerForTests;
+  const rate = String(ELEVEN_RATE);
+  if (host() === "win32") return { kind: "file", bin: WINDOWS_PLAYER };
+  if (host() === "darwin") return (await hasBin("afplay")) ? { kind: "file", bin: "afplay" } : null;
+  if (await hasBin("paplay")) return { kind: "pipe", bin: "paplay", args: ["--raw", `--rate=${rate}`, "--format=s16le", "--channels=1"] };
+  if (await hasBin("aplay")) return { kind: "pipe", bin: "aplay", args: ["-r", rate, "-f", "S16_LE", "-c", "1", "-q", "-t", "raw"] };
+  return null;
+}
+
+function playFile(bin: string, wav: string): ChildProcess {
+  // Windows has no command-line player, but its own SoundPlayer plays a WAV
+  // and PlaySync holds the process open until the last sample, which is what
+  // tells the HUD he is still speaking.
+  if (bin === WINDOWS_PLAYER) {
+    return spawnProc(POWERSHELL, psArgs(`(New-Object System.Media.SoundPlayer ${win.psQuote(wav)}).PlaySync()`), { stdio: "ignore" });
+  }
+  return spawnProc(bin, [wav], { stdio: "ignore" });
+}
+
+async function speakWithCloud(text: string, local: () => void): Promise<void> {
+  const seq = utterance;
+  const control = new AbortController();
+  cloudFetch = control;
+  const mine = () => seq === utterance && !control.signal.aborted;
+  let played = false;
   try {
-    const model = resolveModel();
-    if (engine === "piper" && model && player) speakWithPiper(clean, model, player);
-    else if (engine === "say") speakWithSay(clean);
-    else if (engine === "sapi") speakWithSapi(clean);
-    else if (engine === "spd-say") speakWithSpd(clean);
-    else console.error(`Voice produced no audio: ${detail}`);
+    const out = await cloudPlayer();
+    if (!out) throw new Error("This machine has no way to play the sound ElevenLabs sends back.");
+    const sound = streamEleven(
+      { key: process.env[ELEVEN_KEY_ENV]!.trim(), voiceId: cloud.voiceId, text, speed, signal: control.signal },
+      (cloudFetchFn ?? fetch) as any,
+    );
+    const meter = createMeter(ELEVEN_RATE);
+    if (out.kind === "pipe") {
+      // Played as it arrives: the first words are heard while the last are still being made.
+      let play: ChildProcess | null = null;
+      for await (const chunk of sound) {
+        if (!mine()) return;
+        if (!play) {
+          play = spawnProc(out.bin, out.args, { stdio: ["pipe", "ignore", "ignore"] });
+          swallow(play);
+          track([play]);
+          played = true;
+        }
+        play.stdin?.write(chunk);
+        sendLevels(seq, meter.push(chunk));
+      }
+      sendLevels(seq, meter.flush());
+      try { play?.stdin?.end(); } catch { /* already gone */ }
+    } else {
+      const chunks: Buffer[] = [];
+      for await (const chunk of sound) {
+        if (!mine()) return;
+        chunks.push(chunk);
+      }
+      const pcm = Buffer.concat(chunks);
+      if (!pcm.length || !mine()) return;
+      const wav = path.join(privateTmp("cunningclaw-tts"), `${process.pid}-${Date.now()}.wav`);
+      fs.writeFileSync(wav, wrapPcmToWav(pcm, ELEVEN_RATE), { mode: 0o600 });
+      const play = playFile(out.bin, wav);
+      swallow(play);
+      const tidy = () => { try { fs.unlinkSync(wav); } catch { /* noop */ } };
+      play.on("error", tidy);
+      play.on("exit", tidy);
+      sendLevels(seq, levelsOf(pcm, ELEVEN_RATE));
+      track([play]);
+      played = true;
+    }
+    lastFault = "";
   } catch (err) {
-    console.error(`Voice: engine vanished mid-run: ${(err as Error).message}`);
+    if (!mine()) return; // stopped, or overtaken by the next thing he had to say
+    const why = (err as Error).message || "The cloud voice failed.";
+    console.error(`Voice: ${why}`);
+    if (why !== lastFault) {
+      lastFault = why;
+      try { faultListener(why); } catch { /* a listener's fault must not break speech */ }
+    }
+    // He does not go silent because a third party did: the local voice says it,
+    // unless the cloud voice had already begun the sentence.
+    if (!played) local();
   } finally {
-    settle(); // nothing spawned is "not speaking", including after the halt
+    if (cloudFetch === control) cloudFetch = null;
   }
 }
 
@@ -579,7 +753,9 @@ function speakWithSapi(text: string): void {
 /** Speak a sample with an explicit Piper model or spd/`say` voice — used by the auditioner. */
 export async function sample(opts: { model?: string; voiceName?: string; text: string }): Promise<void> {
   const { engine, player } = await detect();
-  if (engine === "none") {
+  // Found driving it: on a machine with no engine of its own, the line that
+  // lets the operator hear a cloud voice they have just chosen stopped here.
+  if (engine === "none" && !cloudStatus().ready) {
     console.error(`Voice produced no audio: ${(await detect()).detail}`);
     return;
   }

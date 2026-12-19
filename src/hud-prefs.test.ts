@@ -59,3 +59,24 @@ test("the voice speed is kept in tenths within its range, beside the typeface, a
   assert.equal(normaliseVoiceSpeed(1.6), 1.6);
   assert.equal(normalisePrefs({ voiceSpeed: 9 }).voiceSpeed, DEFAULT_PREFS.voiceSpeed);
 });
+
+test("the cloud voice is off until it is chosen, and a malformed choice changes nothing", () => {
+  // Turning it on sends every word he says to a third party, so nothing but
+  // a well-formed, explicit choice may do it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-prefs-cloud-"));
+  try {
+    assert.deepEqual(loadPrefs(dir).cloudVoice, { on: false, voiceId: "", voiceName: "" });
+    for (const bad of [{ on: true }, { on: true, voiceId: "../../v1/user" }, { on: "yes", voiceId: "AbCdEfGhIjKlMnOpQrSt" }, "on", null]) {
+      assert.equal(savePrefs(dir, { cloudVoice: bad }).cloudVoice.on, false, JSON.stringify(bad));
+    }
+    const on = savePrefs(dir, { cloudVoice: { on: true, voiceId: "AbCdEfGhIjKlMnOpQrSt", voiceName: "Eldrin <script>" } });
+    assert.deepEqual(on.cloudVoice, { on: true, voiceId: "AbCdEfGhIjKlMnOpQrSt", voiceName: "Eldrin script" });
+    assert.equal(loadPrefs(dir).cloudVoice.on, true, "kept across a restart");
+    // Changing something else does not switch it off, and switching it off keeps the voice for next time.
+    assert.equal(savePrefs(dir, { voiceSpeed: 1.2 }).cloudVoice.on, true);
+    assert.deepEqual(savePrefs(dir, { cloudVoice: { on: false, voiceId: "AbCdEfGhIjKlMnOpQrSt", voiceName: "Eldrin" } }).cloudVoice,
+      { on: false, voiceId: "AbCdEfGhIjKlMnOpQrSt", voiceName: "Eldrin" });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

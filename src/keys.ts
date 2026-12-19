@@ -59,6 +59,8 @@ export const KEY_ROSTER: KeySpec[] = [
     hint: "From the Discord Developer Portal (Bot → Reset Token)." },
   { name: "DISCORD_ALLOWED_USER_ID", label: "Discord user id", applies: "restart",
     hint: "Your own Discord id — the only user the bot will obey." },
+  { name: "ELEVENLABS_API_KEY", label: "ElevenLabs key (optional voice)", applies: "live", where: "https://elevenlabs.io/app/settings/api-keys",
+    hint: "Only if you want him to speak with an ElevenLabs voice. Saving the key changes nothing by itself: choose a voice from the voice menu in the header. While it is on, the words he says are sent to ElevenLabs." },
   { name: "REPLICATE_API_TOKEN", label: "Replicate token", applies: "live", where: "https://replicate.com/account/api-tokens",
     hint: "For image, video and music generation. Starts r8_." },
   { name: "X_CLIENT_ID", label: "X Client ID", applies: "live", where: "https://developer.x.com/en/portal/dashboard",

@@ -32,6 +32,9 @@ const RULES: Rule[] = [
   { name: "anthropic", re: /\bsk-ant-[A-Za-z0-9_-]{16,}/g, replace: (m) => stub("anthropic-key", m, 10) },
   { name: "openai", re: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}/g, replace: (m) => stub("openai-key", m, 6) },
   { name: "openrouter", re: /\bsk-or-v1-[A-Za-z0-9]{16,}/g, replace: (m) => stub("openrouter-key", m, 9) },
+  // ElevenLabs: sk_ and hex. The OpenAI rule above wants a hyphen, so this
+  // shape went straight through until the cloud voice gave it a reason to exist.
+  { name: "elevenlabs", re: /\bsk_[a-f0-9]{32,}\b/g, replace: (m) => stub("elevenlabs-key", m, 3) },
   { name: "github", re: /\bgh[pousr]_[A-Za-z0-9]{16,}/g, replace: (m) => stub("github-token", m, 4) },
   // Replicate tokens sailed straight through this list once — into a config
   // file, the history, and a day's journal. Never again.

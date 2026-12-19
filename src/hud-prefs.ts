@@ -44,9 +44,29 @@ export function normaliseVoiceSpeed(raw: unknown): number | null {
  * looking at" is what the operator asked for (16 Dec 2026); off sends the
  * words alone. The picture goes to the chosen model, as any screenshot does.
  */
-export type HudPrefs = { font: HudFont; voiceSpeed: number; pttLooks: boolean };
+/**
+ * cloudVoice: whether he speaks with ElevenLabs instead of this machine's own
+ * voice, and with which of the operator's voices (src/voice-cloud.ts). Off by
+ * default and off whenever anything about it is malformed: turning it on
+ * sends every word he says to a third party, so it is only ever the
+ * operator's explicit choice. The name is kept for the menu and is shown as
+ * text; the id is all that is ever sent.
+ */
+export type CloudVoicePref = { on: boolean; voiceId: string; voiceName: string };
+export function normaliseCloudVoice(raw: unknown): CloudVoicePref | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const voiceId = typeof r.voiceId === "string" && /^[A-Za-z0-9]{10,40}$/.test(r.voiceId) ? r.voiceId : "";
+  const voiceName = typeof r.voiceName === "string" ? r.voiceName.replace(/[^\p{L}\p{N} .,'&()-]/gu, "").trim().slice(0, 48) : "";
+  if (typeof r.on !== "boolean") return null;
+  // On with no voice chosen would be a switch that does nothing; refuse it.
+  if (r.on && !voiceId) return null;
+  return { on: r.on, voiceId, voiceName };
+}
 
-export const DEFAULT_PREFS: HudPrefs = { font: "standard", voiceSpeed: 1, pttLooks: true };
+export type HudPrefs = { font: HudFont; voiceSpeed: number; pttLooks: boolean; cloudVoice: CloudVoicePref };
+
+export const DEFAULT_PREFS: HudPrefs = { font: "standard", voiceSpeed: 1, pttLooks: true, cloudVoice: { on: false, voiceId: "", voiceName: "" } };
 
 const FILE = "hud-prefs.json";
 
@@ -58,6 +78,7 @@ export function normalisePrefs(raw: unknown): HudPrefs {
     font,
     voiceSpeed: normaliseVoiceSpeed(r.voiceSpeed) ?? DEFAULT_PREFS.voiceSpeed,
     pttLooks: typeof r.pttLooks === "boolean" ? r.pttLooks : DEFAULT_PREFS.pttLooks,
+    cloudVoice: normaliseCloudVoice(r.cloudVoice) ?? { ...DEFAULT_PREFS.cloudVoice },
   };
 }
 
@@ -78,6 +99,8 @@ export function savePrefs(dir: string, update: unknown): HudPrefs {
   const speed = normaliseVoiceSpeed(u.voiceSpeed);
   if (speed !== null) next.voiceSpeed = speed;
   if (typeof u.pttLooks === "boolean") next.pttLooks = u.pttLooks;
+  const cloudVoice = normaliseCloudVoice(u.cloudVoice);
+  if (cloudVoice) next.cloudVoice = cloudVoice;
   fs.mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, FILE + ".tmp");
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");

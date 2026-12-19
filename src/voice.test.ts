@@ -22,7 +22,8 @@ import {
   speak,
   synthesise,
   wrapPcmToWav,
-  type SpeakingState, piperLengthScale, sapiRate, sayRate, setSpeed, spdRate } from "./voice.js";
+  type SpeakingState, piperLengthScale, sapiRate, sayRate, setSpeed, spdRate,
+  cloudStatus, onCloudFault, onLevels, setCloud, setCloudPlayerForTests, setFetchForTests, type VoiceLevels } from "./voice.js";
 import { config } from "./config.js";
 
 test("WAV wrapper is a real RIFF header over the PCM payload", () => {
@@ -413,4 +414,190 @@ test("synthesise returns Piper's PCM, reads the cleaned text, caps it, and leave
   assert.doesNotMatch(stdinText, /\*\*|https/, "the same cleaning as the speakers");
   assert.equal(isSpeaking(), false, "a voice note is not the room hearing speech");
   assert.equal(heard.length, 0, "the HUD was told nothing");
+});
+
+// --- The cloud voice -----------------------------------------------------------
+
+const CLOUD_VOICE = "AbCdEfGhIjKlMnOpQrSt";
+const settleCloud = async () => { for (let i = 0; i < 6; i++) await tick(); };
+
+/** One second of a loud tone, s16le mono at 24 kHz, as ElevenLabs would send it. */
+function cloudPcm(): Buffer {
+  const buf = Buffer.alloc(24000 * 2);
+  for (let i = 0; i < 24000; i++) buf.writeInt16LE(Math.round(Math.sin(i / 17) * 9000), i * 2);
+  return buf;
+}
+
+function useCloud(fetchFn: typeof fetch, player: Parameters<typeof setCloudPlayerForTests>[0] = { kind: "pipe", bin: "paplay", args: ["--raw"] }) {
+  useEngine({ engine: "spd-say", detail: "default" });
+  process.env.ELEVENLABS_API_KEY = "test-key";
+  setCloud({ on: true, voiceId: CLOUD_VOICE });
+  setCloudPlayerForTests(player);
+  setFetchForTests(fetchFn);
+  const levels: VoiceLevels[] = [];
+  const faults: string[] = [];
+  onLevels((b) => levels.push(b));
+  onCloudFault((m) => faults.push(m));
+  return { levels, faults };
+}
+
+function endCloud() {
+  cancel();
+  setCloud({ on: false, voiceId: "" });
+  setCloudPlayerForTests(undefined);
+  setFetchForTests(null);
+  onLevels(null);
+  onCloudFault(null);
+  delete process.env.ELEVENLABS_API_KEY;
+}
+
+test("the cloud voice is used only when it is switched on, a voice is chosen and a key is saved", async () => {
+  let calls = 0;
+  const { levels } = useCloud((async () => { calls++; return new Response(cloudPcm()); }) as unknown as typeof fetch);
+  try {
+    assert.equal(cloudStatus().ready, true);
+    for (const off of [() => setCloud({ on: false, voiceId: CLOUD_VOICE }), () => setCloud({ on: true, voiceId: "" }), () => { delete process.env.ELEVENLABS_API_KEY; }]) {
+      off();
+      assert.equal(cloudStatus().ready, false);
+      await speak("Kept on this machine.");
+      await settleCloud();
+      assert.equal(calls, 0, "nothing was sent anywhere");
+      assert.equal(speakers().at(-1)!.cmd, "spd-say");
+      setCloud({ on: true, voiceId: CLOUD_VOICE });
+      process.env.ELEVENLABS_API_KEY = "test-key";
+    }
+    assert.equal(levels.length, 0);
+  } finally {
+    endCloud();
+  }
+});
+
+test("the cloud voice plays as it arrives, and the reactor is sent its loudness — numbers, never sound", async () => {
+  const sent: { url: string; body: any }[] = [];
+  const { levels } = useCloud((async (url: string, init: any) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return new Response(cloudPcm());
+  }) as unknown as typeof fetch);
+  try {
+    await speak("Good evening, sir.");
+    await settleCloud();
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].url.includes(`/v1/text-to-speech/${CLOUD_VOICE}/stream`));
+    assert.equal(sent[0].body.text, "Good evening, sir.");
+    const play = speakers().at(-1)!;
+    assert.equal(play.cmd, "paplay");
+    assert.equal((play.stdin.read() as Buffer).length, 48000, "the PCM went to the player untouched");
+    assert.deepEqual(heard.at(-1), { on: true, text: "Good evening, sir." });
+    const all = levels.flatMap((b) => b.levels);
+    assert.equal(all.length, 25, "one second at 25 a second");
+    assert.ok(all.every((v) => v > 0.5 && v <= 1));
+    assert.equal(levels[0].at, 0);
+    assert.ok(levels.every((b) => b.seq === levels[0].seq && b.hz === 25));
+  } finally {
+    endCloud();
+  }
+});
+
+test("when the cloud voice is refused he says it with his own, and the operator is told once", async () => {
+  const { faults } = useCloud((async () => new Response(JSON.stringify({ detail: { code: "insufficient_credits" } }), { status: 402 })) as unknown as typeof fetch);
+  try {
+    await speak("First thing.");
+    await settleCloud();
+    assert.equal(speakers().at(-1)!.cmd, "spd-say", "the local voice stepped in");
+    assert.ok(speakers().at(-1)!.args.includes("First thing."));
+    await speak("Second thing.");
+    await settleCloud();
+    assert.ok(speakers().at(-1)!.args.includes("Second thing."));
+    assert.equal(faults.length, 1, "once per reason, not once per sentence");
+    assert.match(faults[0], /out of credits/);
+  } finally {
+    endCloud();
+  }
+});
+
+test("stop reaches the cloud voice before it has made a sound", async () => {
+  let signal: AbortSignal | undefined;
+  let release!: (r: Response) => void;
+  const { faults } = useCloud(((_: string, init: any) => {
+    signal = init.signal;
+    return new Promise<Response>((resolve, reject) => {
+      release = resolve;
+      init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+  }) as unknown as typeof fetch);
+  try {
+    await speak("A reply the operator talks over before it starts.");
+    await tick();
+    cancel();
+    assert.equal(signal!.aborted, true);
+    release(new Response(cloudPcm()));
+    await settleCloud();
+    assert.equal(speakers().length, 0, "no player, and no local voice either: stopped is stopped");
+    assert.equal(faults.length, 0);
+    assert.equal(isSpeaking(), false);
+  } finally {
+    endCloud();
+  }
+});
+
+test("a machine with no pipe player gets a WAV file instead, removed when it has played", async () => {
+  useCloud((async () => new Response(cloudPcm())) as unknown as typeof fetch, { kind: "file", bin: "afplay" });
+  try {
+    await speak("On a Mac.");
+    await settleCloud();
+    const play = speakers().at(-1)!;
+    assert.equal(play.cmd, "afplay");
+    const wav = play.args[0];
+    assert.equal(fs.readFileSync(wav).subarray(0, 4).toString(), "RIFF");
+    play.emit("exit", 0, null);
+    assert.equal(fs.existsSync(wav), false);
+  } finally {
+    endCloud();
+  }
+});
+
+test("Piper's own voice moves the reactor too: its samples are measured on their way to the speakers", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cunningclaw-voice-"));
+  const model = path.join(dir, "fake.onnx");
+  fs.writeFileSync(model, "");
+  const levels: VoiceLevels[] = [];
+  try {
+    useEngine({ engine: "piper", detail: "fake", player: "paplay" });
+    onLevels((b) => levels.push(b));
+    await sample({ model, text: "Measured as it passes." });
+    const [synth] = speakers();
+    const rate = config.voice.piper.sampleRate;
+    const pcm = Buffer.alloc(rate * 2);
+    for (let i = 0; i < rate; i++) pcm.writeInt16LE(Math.round(Math.sin(i / 15) * 8000), i * 2);
+    synth.stdout.write(pcm.subarray(0, 12345));
+    synth.stdout.write(pcm.subarray(12345));
+    await tick(); await tick();
+    const all = levels.flatMap((b) => b.levels);
+    assert.equal(all.length, 25);
+    assert.ok(all.every((v) => v > 0.5));
+    assert.deepEqual(levels.map((b) => b.at), levels.map((_, i) => levels.slice(0, i).reduce((n, b) => n + b.levels.length, 0)), "each batch says where it starts");
+  } finally {
+    onLevels(null);
+    cancel();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a machine with no voice of its own still speaks, and samples, with a chosen cloud voice", async () => {
+  // Found driving a fresh install: speak() and sample() both gave up at
+  // "no TTS engine found" before the cloud voice was ever asked.
+  let calls = 0;
+  useCloud((async () => { calls++; return new Response(cloudPcm()); }) as unknown as typeof fetch);
+  resetVoiceDetectForTests({ engine: "none", detail: "nothing installed" });
+  try {
+    await sample({ text: "This is how I sound now." });
+    await settleCloud();
+    assert.equal(calls, 1);
+    assert.equal(speakers().at(-1)!.cmd, "paplay");
+    await speak("And a reply.");
+    await settleCloud();
+    assert.equal(calls, 2);
+  } finally {
+    endCloud();
+  }
 });

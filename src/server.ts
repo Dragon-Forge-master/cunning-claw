@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { mailAccounts } from "./mail-provider.js";
 import { boxes as remoteBoxes } from "./remote.js";
 import { brainHasKey } from "./brain.js";
+import { ELEVEN_KEY_ENV, listElevenVoices } from "./voice-cloud.js";
 import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
@@ -278,6 +279,8 @@ jobs.setEmitter((job) => broadcast("job", job));
 // and posts the reply back as the operator's words (24 Oct). The spoken text
 // rides along so the HUD can also recognise an echo that slips past the pause.
 voice.onSpeaking((state) => broadcast("speaking", state));
+// How loud his voice is, for the reactor: numbers only, never sound (src/voice-level.ts).
+voice.onLevels((batch) => broadcast("voice_wave", batch));
 
 // Pressing the mic while the claw is talking means "stop, I'm speaking".
 // Behind requireAuth like the rest of /api.
@@ -1024,6 +1027,8 @@ app.get("/api/status", async (_req, res) => {
     brains: catalogStatus(),
     serverVoice: (await voice.isAvailable()) && voice.isEnabled(),
     serverVoiceAvailable: await voice.isAvailable(),
+    // Whether his words are leaving the machine to be spoken (src/voice-cloud.ts).
+    cloudVoice: { ...voice.cloudStatus(), voiceName: loadPrefs(DATA_DIR).cloudVoice.voiceName },
     voiceEngine: (await voice.detect()).engine,
     voiceDetail: (await voice.detect()).detail,
     ears: ears.earsStatus(await ears.detectEars()),
@@ -1163,9 +1168,26 @@ app.get("/api/hud-prefs", (_req, res) => {
 app.post("/api/hud-prefs", (req, res) => {
   const prefs = savePrefs(DATA_DIR, req.body);
   voice.setSpeed(prefs.voiceSpeed);   // the next thing he says is at the new pace
+  voice.setCloud(prefs.cloudVoice);
   res.json(prefs);
 });
 voice.setSpeed(loadPrefs(DATA_DIR).voiceSpeed);
+voice.setCloud(loadPrefs(DATA_DIR).cloudVoice);
+// The cloud voice failed and the local one spoke instead: said once, in words.
+voice.onCloudFault((why) => broadcast("notice", { message: `${why} I used my own voice instead, ${addressed()}.` }));
+
+// The operator's own ElevenLabs voices, for the voice menu. Asked for only
+// when the menu is opened: the claw does not call ElevenLabs on its own.
+app.get("/api/voice/cloud", async (_req, res) => {
+  const status = voice.cloudStatus();
+  if (!status.keySet) return res.json({ ...status, voices: [] });
+  try {
+    const voices = await listElevenVoices(process.env[ELEVEN_KEY_ENV]!.trim());
+    res.json({ ...status, voices });
+  } catch (err) {
+    res.status(502).json({ ...status, voices: [], error: (err as Error).message });
+  }
+});
 
 // --- Ears: the mic, transcribed on this machine (src/ears.ts) ---------------
 // Behind requireAuth and its Origin check like the rest of /api. The body is

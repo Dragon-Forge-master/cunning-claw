@@ -95,12 +95,83 @@ function showVersion(version) {
 // ---------------------------------------------------------------------------
 const canvas = $("reactor");
 const ctx = canvas.getContext("2d");
-const CX = canvas.width / 2, CY = canvas.height / 2;
+// Drawn on a 360-unit square whatever the screen: the backing store is scaled
+// up for a sharp picture on a dense display, the drawing code never knows.
+const REACTOR = 360;
+const REACTOR_DPR = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = REACTOR * REACTOR_DPR;
+canvas.height = REACTOR * REACTOR_DPR;
+canvas.style.width = `${REACTOR}px`;
+canvas.style.height = "auto";
+canvas.style.aspectRatio = "1";
+ctx.setTransform(REACTOR_DPR, 0, 0, REACTOR_DPR, 0, 0);
+const CX = REACTOR / 2, CY = REACTOR / 2;
 let t = 0;
+
+// --- The reactor moves with the voice ----------------------------------------
+// He speaks from the machine's sound card, so the browser cannot hear him; the
+// server measures the loudness of what it is about to play and sends it ahead
+// ("voice_wave", src/voice-level.ts): twenty-five numbers a second, laid here
+// on a clock that starts when an utterance's first batch lands. The operator's
+// own voice is measured in the mic tap. One shape, two directions: his voice
+// radiates out from the core, yours flows in from the rim.
+const voiceWave = { seq: -1, t0: 0, hz: 25, levels: [] };
+// Sound leaves the speakers a beat after its samples are measured (the
+// player's buffer); without this the reactor would lead the voice.
+const WAVE_LATENCY_MS = 160;
+let micLevel = 0;          // 0..1, set by the mic tap, decays here
+let voiceNow = 0;          // the smoothed level the drawing uses
+const VOICE_HISTORY = 56;  // about two seconds, flowing round the crown
+const voiceHistory = new Array(VOICE_HISTORY).fill(0);
+let historyTick = 0;
+const shockRings = [];     // { r, a } — one per stressed syllable
+let lastShock = 0;
+
+function takeVoiceWave(batch) {
+  if (!batch || !Array.isArray(batch.levels)) return;
+  if (batch.seq !== voiceWave.seq) {
+    voiceWave.seq = batch.seq;
+    voiceWave.t0 = performance.now() + WAVE_LATENCY_MS;
+    voiceWave.hz = Number(batch.hz) > 0 ? Number(batch.hz) : 25;
+    voiceWave.levels = [];
+  }
+  const at = Math.max(0, Math.floor(Number(batch.at) || 0));
+  for (let i = 0; i < batch.levels.length && at + i < 20000; i++) {
+    voiceWave.levels[at + i] = Math.max(0, Math.min(1, Number(batch.levels[i]) || 0));
+  }
+}
+
+/** How loud the voice is right now, 0..1 — his while he speaks, yours while he listens. */
+function voiceTarget(now) {
+  if (state === "LISTENING") return micLevel;
+  if (state !== "SPEAKING") return 0;
+  const pos = ((now - voiceWave.t0) / 1000) * voiceWave.hz;
+  if (voiceWave.levels.length && pos >= 0 && pos < voiceWave.levels.length + voiceWave.hz) {
+    const i = Math.floor(pos), f = pos - i;
+    const a = voiceWave.levels[i] || 0, b = voiceWave.levels[i + 1] ?? a;
+    return a + (b - a) * f;
+  }
+  // An engine that gives no samples (the system's own speech, the browser's):
+  // nothing was measured, so the crown keeps a speaking rhythm of its own.
+  if (voiceWave.levels.length && pos < 0) return 0;
+  const s = now / 1000;
+  return Math.max(0, 0.34 + 0.3 * Math.sin(s * 9.1) * Math.sin(s * 2.3) + 0.16 * Math.sin(s * 15.7));
+}
 
 function drawReactor() {
   const idle = state === "STANDBY";
-  t += idle ? 0.0036 : 0.026;
+  const nowMs = performance.now();
+  const target = voiceTarget(nowMs);
+  // Up fast, down slower: a syllable should land on the beat and then ring.
+  voiceNow += (target - voiceNow) * (target > voiceNow ? 0.5 : 0.16);
+  micLevel *= 0.9;
+  const voiced = state === "SPEAKING" || state === "LISTENING";
+  if (++historyTick % 2 === 0) { voiceHistory.pop(); voiceHistory.unshift(voiced ? voiceNow : 0); }
+  if (state === "SPEAKING" && target > 0.55 && voiceNow < target - 0.12 && nowMs - lastShock > 170 && shockRings.length < 6) {
+    shockRings.push({ r: 46, a: 0.55 });
+    lastShock = nowMs;
+  }
+  t += idle ? 0.0036 : 0.026 * (voiced ? 0.55 + voiceNow * 1.5 : 1);
   const disk = Math.min(CX, CY) - 1;
 
   // Clip to a circle so the canvas never paints a square. Standby fades
@@ -119,16 +190,17 @@ function drawReactor() {
     ctx.fill();
     ctx.restore();
   } else {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, REACTOR, REACTOR);
   }
 
   const breath = Math.sin(t * (idle ? 0.42 : 2.15));
-  const pulse = 1 + breath * (idle ? 0.055 : 0.07);
+  // While a voice is on, the voice is the pulse; the slow breath stands down.
+  const pulse = voiced ? 1 + voiceNow * 0.05 : 1 + breath * (idle ? 0.055 : 0.07);
   const glow = state === "LISTENING" ? "255, 84, 112" : "53, 214, 237";
 
   // Deep well — a second, slower breath so the core never quite sits still.
   const well = 1 + Math.sin(t * 0.19 + 1.2) * (idle ? 0.03 : 0.02);
-  const coreR = 36 * pulse * well;
+  const coreR = 36 * pulse * well * (voiced ? 0.92 + voiceNow * 0.42 : 1);
   const grad = ctx.createRadialGradient(CX, CY, 1, CX, CY, coreR * 3.1);
   grad.addColorStop(0, `rgba(${glow}, ${idle ? 0.55 : 0.95})`);
   grad.addColorStop(0.22, `rgba(${glow}, ${idle ? 0.22 : 0.38})`);
@@ -164,7 +236,14 @@ function drawReactor() {
         { r: 150, segs: 4, w: 9, speed: 0.08, gap: 0.74 },
         { r: 168, segs: 48, w: 1.15, speed: -0.055, gap: 0.42 },
       ]
-    : [
+    : voiced
+      // Opened out, to leave the middle to the voice crown.
+      ? [
+          { r: 104, segs: 3, w: 4, speed: 0.8, gap: 0.5 },
+          { r: 124, segs: 8, w: 2.2, speed: -0.5, gap: 0.25 },
+          { r: 144, segs: 4, w: 6, speed: 0.3, gap: 0.8 },
+        ]
+      : [
         { r: 70, segs: 3, w: 5, speed: 1.0, gap: 0.5 },
         { r: 98, segs: 8, w: 2.5, speed: -0.6, gap: 0.25 },
         { r: 126, segs: 4, w: 7, speed: 0.35, gap: 0.8 },
@@ -187,6 +266,56 @@ function drawReactor() {
       ctx.arc(CX, CY, ring.r * pulse, start, start + span * (1 - ring.gap));
       ctx.stroke();
     }
+  }
+
+  if (voiced) {
+    // The voice crown: the last two seconds of loudness, newest at the top
+    // and flowing down both sides. Speaking, the bars stand out from the core;
+    // listening, they hang in from a ring, towards it.
+    const out = state === "SPEAKING";
+    const base = out ? 50 : 96;
+    ctx.lineCap = "round";
+    for (let k = 0; k < VOICE_HISTORY; k++) {
+      const v = voiceHistory[k];
+      const len = 3 + v * (out ? 40 : 38);
+      const fade = 1 - (k / VOICE_HISTORY) * 0.65;
+      for (const side of [-1, 1]) {
+        const a = -Math.PI / 2 + side * ((k + 0.5) / VOICE_HISTORY) * Math.PI;
+        const r0 = base, r1 = out ? base + len : base - len;
+        ctx.strokeStyle = `rgba(${glow}, ${(0.28 + v * 0.7) * fade})`;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(CX + Math.cos(a) * r0, CY + Math.sin(a) * r0);
+        ctx.lineTo(CX + Math.cos(a) * r1, CY + Math.sin(a) * r1);
+        ctx.stroke();
+        if (v > 0.45) { // a bright tip on the loud ones
+          ctx.fillStyle = `rgba(234, 252, 255, ${(v - 0.3) * fade})`;
+          ctx.beginPath(); ctx.arc(CX + Math.cos(a) * r1, CY + Math.sin(a) * r1, 1.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    // The rim: forty-eight marks that light from the top as the voice rises.
+    const lit = Math.round(voiceNow * 24);
+    for (let i = 0; i < 48; i++) {
+      const step = i < 24 ? i : 47 - i; // counted away from the top, both ways
+      const a = -Math.PI / 2 + ((i < 24 ? 1 : -1) * (step + 0.5) / 24) * Math.PI;
+      const on = step < lit;
+      ctx.strokeStyle = `rgba(${glow}, ${on ? 0.9 : 0.14})`;
+      ctx.lineWidth = on ? 2.4 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(CX + Math.cos(a) * 162, CY + Math.sin(a) * 162);
+      ctx.lineTo(CX + Math.cos(a) * (on ? 172 : 168), CY + Math.sin(a) * (on ? 172 : 168));
+      ctx.stroke();
+    }
+  }
+  // A ring thrown out by each stressed syllable, fading as it travels.
+  for (let i = shockRings.length - 1; i >= 0; i--) {
+    const ring = shockRings[i];
+    ring.r += 2.6; ring.a *= 0.955;
+    if (ring.r > 172 || ring.a < 0.02 || !voiced) { shockRings.splice(i, 1); continue; }
+    ctx.strokeStyle = `rgba(${glow}, ${ring.a})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(CX, CY, ring.r, 0, Math.PI * 2); ctx.stroke();
   }
 
   // Two opposing spirals — the eye follows one and loses the other.
@@ -905,7 +1034,9 @@ async function startLocalDictation() {
     // operator's silence either: the clip simply skips it.
     if (mustNotHear()) return;
     chunks.push(f32);
-    const verdict = vad.feed(frameRms(f32), (f32.length / rate) * 1000);
+    const rms = frameRms(f32);
+    micLevel = Math.max(micLevel, Math.min(1, Math.sqrt(rms * 5))); // for the reactor, nothing else
+    const verdict = vad.feed(rms, (f32.length / rate) * 1000);
     if (verdict === "end") rec.finish(false);
     else if (verdict === "none") rec.finish(true);
   });
@@ -1367,6 +1498,8 @@ es.addEventListener("hello", () => {
 });
 
 // The server's voice (Piper/espeak) starting and stopping — see clawSpeaking().
+es.addEventListener("voice_wave", (e) => takeVoiceWave(sseData(e)));
+
 es.addEventListener("speaking", (e) => {
   const { on, text } = sseData(e);
   clawSpeaking("server", Boolean(on), typeof text === "string" ? text : "");
@@ -2343,8 +2476,9 @@ async function pollStatus() {
       text, online, serverVoice: sv, serverVoiceAvailable: sva,
       skills, heartbeat, landscapeCount, landscapeUpdated,
       brain, brains, telegram, discord, ntfy, home, toolCount, preview, spend, toolDiet,
-      addressAs: as, ears: earsNow, updates: updatesNow,
+      addressAs: as, ears: earsNow, updates: updatesNow, cloudVoice,
     } = await res.json();
+    window.paintCloudVoice?.(cloudVoice);
     learnAddress({ addressAs: as });
     renderBrainPicker(brains);
     // whisper set up while the HUD is open: the chip, and the mic, follow.

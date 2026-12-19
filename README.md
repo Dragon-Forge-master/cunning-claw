@@ -865,6 +865,20 @@ how long it has run and the tool in use; anything that needs tools is put in lin
 (five at most) and runs when the job ends. "Stop" clears the line; "stop and …" or
 "instead …" drops the job and takes the new instruction. (`src/aside.ts`)
 
+**A cloud voice, if you choose one.** His voice is made on this machine (Piper, or
+the system's own speech) and that stays the default. Save an ElevenLabs key on the
+Keys page, pick one of your own voices from the voice menu in the header, and he
+speaks with it; an amber line under the reactor says so for as long as it is on,
+because what he says is then sent to ElevenLabs. If they refuse (bad key, out of
+credits) he says it with his own voice and tells you once. Voice notes to Telegram
+stay on Piper. Checked against a stand-in for their API, not yet against the real
+service. (`src/voice-cloud.ts`)
+
+**The reactor moves with the voice.** The server measures the loudness of what it
+is about to play and sends the numbers ahead, so the crown around the core follows
+his actual speech — out from the core when he speaks, in from the rim, in red, when
+you do. (`src/voice-level.ts`)
+
 **MAP** in the header draws everything he is attached to as a space you can turn:
 brains, phone lines, machines and connectors, each lit by its real state, with a
 tool call seen travelling along its link. Names, states and counts only — no ids,
