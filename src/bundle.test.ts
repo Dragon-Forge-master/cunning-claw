@@ -6,11 +6,12 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import {
-  APPIMAGE_TOOLS, DEB_MAINTAINER, INSTALL_MARKER, INSTALLERS, QUICK_EXIT_SECONDS, TARGETS, TERMINALS, appRun, buildMacApp, debControl, debLauncher,
+  APPIMAGE_TOOLS, DEB_MAINTAINER, TOP_FILES, TRACKED_DIRS, TRACKED_FILES, INSTALL_MARKER, INSTALLERS, QUICK_EXIT_SECONDS, TARGETS, TERMINALS, appRun, buildMacApp, debControl, debLauncher,
   icnsFromPngs, icoFromPngs, infoPlist, installedSizeKiB, layOutDeb, installedMarker, installerName, launcher, macLauncher, nsisScript, parseArgs, readMe, windowsSignCommand,
 // @ts-expect-error — a plain .mjs build script with no types; imported for its pure helpers.
 } from "../scripts/bundle.mjs";
 import { INSTALL_MARKER as CLAW_MARKER, installKind } from "./home-root.js";
+import { loadLandscape } from "./landscape.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -555,6 +556,47 @@ test("the download's Cunning Claw.sh and the .deb's cunningclaw open a terminal 
     fs.writeFileSync(deb, debLauncher(), { mode: 0o755 });
     const d = await execFileAsync(deb, ["--import", "/old"], { env });
     assert.equal(d.stdout.trim(), "[-e][/usr/bin/cunningclaw][--in-terminal][--import][/old]");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("everything the running claw reads from beside itself is in the bundle", () => {
+  // Found 19 Dec on the operator's Windows install: src/landscape.ts read
+  // docs/landscape.json, the bundle shipped no docs/, and /api/status threw
+  // on every poll. Nothing checked the two lists against each other. Every
+  // path the code builds from ROOT must be a shipped folder or a listed file.
+  const src = path.join(import.meta.dirname, ".");
+  const reads = new Map<string, string>();
+  for (const f of fs.readdirSync(src)) {
+    if (!f.endsWith(".ts") || f.endsWith(".test.ts")) continue;
+    const text = fs.readFileSync(path.join(src, f), "utf-8");
+    for (const m of text.matchAll(/path\.(?:join|resolve)\(ROOT, "([^"]+)"(?:, "([^"]+)")?/g)) {
+      reads.set(m[2] ? `${m[1]}/${m[2]}` : m[1], f);
+    }
+  }
+  assert.ok(reads.has("docs/landscape.json"), "the scan still sees the read that started this");
+  // The owner's own file, made on their machine; never shipped.
+  const owners = new Set([".env"]);
+  for (const [rel, file] of reads) {
+    const top = rel.split("/")[0];
+    const shipped = owners.has(rel) || (TRACKED_DIRS as string[]).includes(top) || (TOP_FILES as string[]).includes(rel) || (TRACKED_FILES as string[]).includes(rel);
+    assert.ok(shipped, `${file} reads ${rel}, which no bundle carries — add it to TRACKED_FILES in scripts/bundle.mjs`);
+  }
+  for (const rel of TRACKED_FILES as string[]) assert.ok(fs.existsSync(path.join(import.meta.dirname, "..", rel)), `${rel} exists to be shipped`);
+});
+
+test("a missing or damaged field map is an empty one, never a failed status poll", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-landscape-"));
+  try {
+    const file = path.join(dir, "docs", "landscape.json");
+    assert.deepEqual(loadLandscape(file), { updated: "", note: "", systems: [] }, "no docs/ folder at all, as in the v0.7.1 bundles");
+    fs.mkdirSync(path.join(dir, "docs"));
+    fs.writeFileSync(file, "{ not json");
+    assert.deepEqual(loadLandscape(file).systems, []);
+    fs.writeFileSync(file, JSON.stringify({ updated: "2026-11-24", note: "n", systems: [{ id: "a" }] }));
+    assert.equal(loadLandscape(file).systems.length, 1);
+    assert.ok(loadLandscape().systems.length > 0, "the real one still loads");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

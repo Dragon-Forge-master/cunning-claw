@@ -93,10 +93,15 @@ export const APPIMAGE_TOOLS = {
 /** Files at the repository root that a running claw reads. */
 // The setup scripts ride along because the HUD and doctor name them (local
 // ears, Piper's voice); a hint pointing at a file the bundle lacks is a lie.
-const TOP_FILES = ["claw.config.json", ".env.example", "package.json", "package-lock.json", "LICENSE", "README.md", "setup-ears.sh", "setup-voice.sh"];
+export const TOP_FILES = ["claw.config.json", ".env.example", "package.json", "package-lock.json", "LICENSE", "README.md", "setup-ears.sh", "setup-voice.sh"];
 // learn/ is the Learn mode course: lessons and practice fixtures the server reads at boot.
 // bin/ holds ptt.mjs, the push-to-talk hotkey's command (src/ptt.ts), which the Keys page names.
-const TRACKED_DIRS = ["public", "workspace", "senses", "learn", "bin"];
+export const TRACKED_DIRS = ["public", "workspace", "senses", "learn", "bin"];
+// Single files the running claw reads from folders that are not shipped whole.
+// docs/ is documentation and stays out, but src/landscape.ts reads this one —
+// and its absence broke /api/status on every installed claw (found 19 Dec).
+// src/bundle.test.ts checks every path the code reads beside itself is listed.
+export const TRACKED_FILES = ["docs/landscape.json"];
 const ICONS = path.join(ROOT, "packaging", "icons");
 
 function run(cmd, args, opts = {}) {
@@ -143,6 +148,7 @@ function stageApp() {
   const tracked = execFileSync("git", ["ls-files", "-z", ...TRACKED_DIRS], { cwd: ROOT, encoding: "utf-8" })
     .split("\0").filter(Boolean);
   for (const rel of tracked) copyFile(path.join(ROOT, rel), path.join(stage, rel));
+  for (const rel of TRACKED_FILES) copyFile(path.join(ROOT, rel), path.join(stage, rel));
   for (const rel of TOP_FILES) if (fs.existsSync(path.join(ROOT, rel))) copyFile(path.join(ROOT, rel), path.join(stage, rel));
 
   console.log("▸ production dependencies");
