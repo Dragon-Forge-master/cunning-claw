@@ -18,6 +18,7 @@ import * as diet from "./tool-diet.js";
 import { skillIndex, workspaceSnapshot } from "./workspace.js";
 import { shownModel, pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted, isImageRejected, isGoogleAllowanceSpent, brainKeyEnv, describeBrain, missingKeyHint, brainHasKey, catalog, recordUsage, type BrainSpec } from "./brain.js";
 import { completeOpenAi } from "./openai-compat.js";
+import { claimsDone, promisesNow } from "./claims.js";
 import { appendJournal, PRACTICE_JOURNAL_DIR, todayJournalSnippet } from "./journal.js";
 import { chromeProfileDir } from "./browser.js";
 import { describeMailChoice, mailAccounts, resolveMailProvider } from "./mail-provider.js";
@@ -847,6 +848,8 @@ function sameAccount(a: BrainSpec, b: BrainSpec): boolean {
 }
 
 const brainNotesSaid = new Set<string>();
+/** The pin-over-guard notice last given, so it is said when it becomes true, not every turn it stays true. */
+let pinNoticeSaid = "";
 
 async function callBrain(
   spec: BrainSpec,
@@ -1050,7 +1053,10 @@ export async function runTurn(
       const guarded = enforceGuard(spec, guard);
       spec = guarded.spec;
       if (guarded.overridden) events.emit("brain_guard", { forcedTo: spec.id, reason: guard.reason });
-    } else {
+    } else if (pinNoticeSaid !== `${spec.id}|${guard.reason}`) {
+      // Once per pin and reason, not once per message: on 19 Dec it stood
+      // above every reply of an evening's work on the offline brain.
+      pinNoticeSaid = `${spec.id}|${guard.reason}`;
       events.emit("notice", {
         message: `${spec.label} is pinned, so this turn stays on it even though ${guard.reason}. ` +
           `Approvals and the command floor still apply. Use AUTO to let the guard choose.`,
@@ -1144,6 +1150,9 @@ export async function runTurn(
       let toolUses: { id: string; name: string; input: unknown }[] = [];
       let stopReason = "";
       let imageRetried = false;
+      // Where this step's own words begin: the promise check below reads what
+      // was just said, not a promise from earlier in the turn already answered.
+      const stepStart = finalText.length;
 
       while (true) {
         try {
@@ -1222,6 +1231,22 @@ export async function runTurn(
         // operator's side: twelve messages went unanswered between 4 and 11
         // Sept, each followed by "try again". Heartbeats are exempt — an
         // empty heartbeat is merely a quiet one.
+        // The same refusal for a turn that ends on "I'm beginning that now":
+        // said, and then nothing. Found 19 Dec on gemma4:12b — the operator
+        // had to type "carry on, what's happening" to a claw that had just
+        // announced it was starting. Asked once more to do it or say it cannot.
+        if (opts?.kind !== "heartbeat" && autoNudges < 2 && promisesNow(finalText.slice(stepStart))) {
+          autoNudges++;
+          history.push({
+            role: "user",
+            content: `[Continuation check — automatic; ${config.persona.userName} did not type this] You said you were starting, ` +
+              `and then stopped without using a tool. Do the work now with your tools and report exactly what you wrote or changed. ` +
+              `If you cannot do it, say so plainly and say why. Do not announce that you are starting again.`,
+          });
+          events.emit("text", { delta: "\n\n" });
+          finalText += "\n\n";
+          continue;
+        }
         const silent = !finalText.trim() && (shapes.length > 0 || opts?.kind !== "heartbeat");
         if (silent && autoNudges < 2) {
           autoNudges++;
@@ -1376,6 +1401,14 @@ export async function runTurn(
       console.error("  turn ended with no reply after two continuation checks");
       try { journal("cunningclaw", "(no reply: the brain returned nothing after two continuation checks)"); } catch { /* ignore */ }
       events.emit("notice", { message: `No reply came back from the brain, ${addressed()}. Try again, or switch brains with the picker.` });
+    }
+    // Words against deeds (src/claims.ts): the loop knows whether any tool
+    // ran. A reply that reports work done in a turn that used none is told to
+    // the operator as the fact it is, before they build on it.
+    if (opts?.kind !== "heartbeat" && shapes.length === 0 && claimsDone(finalText)) {
+      events.emit("notice", {
+        message: `A check, ${addressed()}: no tool was used in that reply. If it says something was just made, changed, saved or sent, it was not — ask me to do it, or to show you the file.`,
+      });
     }
     events.emit("turn_done", { text: finalText });
     if (opts?.kind !== "heartbeat" && finalText.trim()) {

@@ -321,3 +321,68 @@ test("stop means stop: a stopped turn never touches the next turn's history or b
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("words against deeds: a promise to start is held to, and work claimed with no tool used is flagged", { timeout: 60_000 }, async () => {
+  // Found 19 Dec on gemma4:12b: "I'm beginning that now" and then nothing,
+  // and "I have completed the full four-page site" with nothing written.
+  const http = await import("node:http");
+  const replies = [
+    "I will start with the Home page. I'm beginning that now.", // said, and stopped
+    "I could not find the pages, sir, so nothing was changed.",  // after the automatic check
+    "I have completed the full four-page site, sir.",            // claimed, no tool used
+    "Hello sir. How can I help?",                                // ordinary talk
+  ];
+  const bodies: string[] = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); return void res.end('{"data":[]}'); }
+      bodies.push(body);
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: replies.shift() ?? "" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-deeds-"));
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, "claw.config.json"), "utf-8"));
+    cfg.brains = { default: "fake", heartbeat: "fake", fallbacks: ["fake"], catalog: [{ id: "fake", label: "Fake", provider: "openai", model: "fake", baseUrl: `http://127.0.0.1:${port}/v1`, thinking: false }] };
+    cfg.routing = { ...cfg.routing, trustedBrains: ["fake"], cheapBrain: "fake", capableBrain: "fake" };
+    cfg.heartbeat = { ...cfg.heartbeat, enabled: false };
+    cfg.mcp = { ...(cfg.mcp ?? {}), enabled: false };
+    const cfgPath = path.join(dir, "deeds.json");
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+    const probe = path.join(dir, "probe.mjs");
+    fs.writeFileSync(probe, `
+      const m = await import(${JSON.stringify(path.join(ROOT, "src/agent.ts"))});
+      const seen = [];
+      const events = { emit: (e, d) => seen.push([e, d]), requestApproval: async () => false };
+      const notices = () => seen.filter(([e]) => e === "notice").map(([, d]) => d.message);
+      const out = {};
+      out.first = await m.runTurn("add the menu to every page", events);
+      out.firstNotices = notices(); seen.length = 0;
+      out.second = await m.runTurn("build the other pages", events);
+      out.secondNotices = notices(); seen.length = 0;
+      out.third = await m.runTurn("hello", events);
+      out.thirdNotices = notices();
+      console.log(JSON.stringify(out));
+      process.exit(0);
+    `);
+    const { stdout } = await execFileAsync("npx", ["tsx", probe], { cwd: ROOT, timeout: 50_000, env: { ...process.env, CLAW_DATA_DIR: path.join(dir, "data"), CLAW_CONFIG: cfgPath } });
+    const got = JSON.parse(String(stdout).trim().split("\n").pop() ?? "{}");
+
+    assert.match(got.first, /beginning that now[\s\S]*nothing was changed/, "the turn did not end on the promise: he was asked once more and answered");
+    assert.ok(bodies[1].includes("You said you were starting"), "the second request carries the automatic check");
+    assert.ok(bodies[1].includes("did not type this"), "and says the operator did not type it");
+    assert.deepEqual(got.firstNotices, [], "an honest 'nothing was changed' needs no note");
+
+    assert.equal(got.secondNotices.length, 1);
+    assert.match(got.secondNotices[0], /no tool was used in that reply/);
+    assert.deepEqual(got.thirdNotices, [], "ordinary talk is left alone");
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
