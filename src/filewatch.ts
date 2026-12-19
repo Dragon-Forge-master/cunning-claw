@@ -35,37 +35,94 @@ export function clearChanges(): void {
   changes = [];
 }
 
-/** Line-level diff. Enough to read at a glance; not trying to be `git diff`. */
-function makeDiff(before: string, after: string): { diff: string; added: number; removed: number } {
+/** Beyond this many cells the table is not worth its memory; the coarse view below is used instead. */
+const MAX_LCS_CELLS = 4_000_000;
+const CONTEXT = 2;
+
+type Op = { kind: " " | "-" | "+"; line: string };
+
+/**
+ * The lines that really changed between two versions of the middle of a file
+ * (longest common subsequence). Null when the two are too big to compare
+ * line by line.
+ */
+function lineOps(a: string[], b: string[]): Op[] | null {
+  const n = a.length, m = b.length;
+  if ((n + 1) * (m + 1) > MAX_LCS_CELLS) return null;
+  const w = m + 1;
+  const table = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      table[i * w + j] = a[i] === b[j] ? table[(i + 1) * w + j + 1] + 1 : Math.max(table[(i + 1) * w + j], table[i * w + j + 1]);
+    }
+  }
+  const ops: Op[] = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push({ kind: " ", line: a[i] }); i++; j++; }
+    else if (table[(i + 1) * w + j] >= table[i * w + j + 1]) ops.push({ kind: "-", line: a[i++] });
+    else ops.push({ kind: "+", line: b[j++] });
+  }
+  while (i < n) ops.push({ kind: "-", line: a[i++] });
+  while (j < m) ops.push({ kind: "+", line: b[j++] });
+  return ops;
+}
+
+/**
+ * Line-level diff: what was really added and removed, in hunks with a little
+ * context. Not trying to be `git diff`, but it must not lie about size.
+ *
+ * It used to trim the common start and end and call everything between
+ * "changed". Two small edits far apart in one file — a CSS rule near the top
+ * and a logo further down, on 19 Dec — were shown as "+104 −94" and a wall of
+ * identical lines removed and added back, for a change of eleven lines. The
+ * whole point of this view is that the operator can see what the claw did.
+ */
+export function makeDiff(before: string, after: string): { diff: string; added: number; removed: number } {
   const a = before.split("\n");
   const b = after.split("\n");
 
-  // Trim the common prefix and suffix so only the changed region is shown.
+  // Trim the common prefix and suffix: cheap, and it keeps the table small.
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length - 1;
   let endB = b.length - 1;
   while (endA >= start && endB >= start && a[endA] === b[endB]) { endA--; endB--; }
 
-  const removedLines = a.slice(start, endA + 1);
-  const addedLines = b.slice(start, endB + 1);
+  const ops = lineOps(a.slice(start, endA + 1), b.slice(start, endB + 1))
+    // Too big to compare line by line: the old coarse view, which over-counts but never hides a change.
+    ?? [...a.slice(start, endA + 1).map((line) => ({ kind: "-" as const, line })), ...b.slice(start, endB + 1).map((line) => ({ kind: "+" as const, line }))];
 
-  const context = 2;
-  const lead = a.slice(Math.max(0, start - context), start);
-  const tail = a.slice(endA + 1, endA + 1 + context);
+  // The unchanged lines either side, so a hunk at the edge still has its context.
+  const all: Op[] = [
+    ...a.slice(Math.max(0, start - CONTEXT), start).map((line) => ({ kind: " " as const, line })),
+    ...ops,
+    ...a.slice(endA + 1, endA + 1 + CONTEXT).map((line) => ({ kind: " " as const, line })),
+  ];
+  let newLine = Math.max(0, start - CONTEXT) + 1; // 1-based line in the file as it now stands
 
   const out: string[] = [];
-  if (start > 0) out.push(`@@ line ${start + 1} @@`);
-  for (const l of lead) out.push(`  ${l}`);
-  for (const l of removedLines) out.push(`- ${l}`);
-  for (const l of addedLines) out.push(`+ ${l}`);
-  for (const l of tail) out.push(`  ${l}`);
+  let added = 0, removed = 0;
+  let lastShown = -1;
+  for (let k = 0; k < all.length; k++) {
+    const op = all[k];
+    if (op.kind === "+") added++;
+    if (op.kind === "-") removed++;
+    // A line is shown if it changed or sits within CONTEXT of a change.
+    let near = op.kind !== " ";
+    for (let d = 1; !near && d <= CONTEXT; d++) {
+      near = (all[k - d]?.kind ?? " ") !== " " || (all[k + d]?.kind ?? " ") !== " ";
+    }
+    if (near) {
+      // A heading wherever the view jumps: at the first hunk unless it starts the file, and at every gap after.
+      if (out.length ? lastShown !== k - 1 : newLine > 1) out.push(`@@ line ${newLine} @@`);
+      out.push(`${op.kind} ${op.line}`);
+      lastShown = k;
+    }
+    if (op.kind !== "-") newLine++;
+  }
 
-  return {
-    diff: out.join("\n").slice(0, MAX_DIFF_CHARS),
-    added: addedLines.length,
-    removed: removedLines.length,
-  };
+  return { diff: out.join("\n").slice(0, MAX_DIFF_CHARS), added, removed };
 }
 
 /** Capture a file's state before a write, so the change can be diffed after. */
