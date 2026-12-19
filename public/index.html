@@ -35,6 +35,7 @@
         <button id="skills-toggle" class="ctl" title="Capabilities — click to arm a skill">SKILLS</button>
         <button id="learn-toggle" class="ctl" title="Learn mode — a course in using your claw safely">LEARN<span id="learn-badge" class="hdr-badge" hidden></span></button>
         <button id="mcp-toggle" class="ctl" title="Connectors — MCP servers such as Canva, GitHub, Notion">CONNECT<span id="mcp-badge" class="hdr-badge" hidden></span></button>
+        <button id="links-toggle" class="ctl" title="The map — everything he is connected to, live">MAP</button>
         <button id="jobs-toggle" class="ctl" title="Mission control — coding jobs and other long work, live">JOBS<span id="jobs-badge" class="hdr-badge" hidden></span></button>
         <button id="preview-toggle" class="ctl" title="In-HUD browser viewport">VIEWPORT</button>
         <button id="font-toggle" class="ctl" title="Reading face: HUD, plain or dyslexia-friendly" aria-haspopup="menu" aria-expanded="false">Aa</button>
@@ -172,6 +173,20 @@
     </div>
   </div>
 
+  <div id="links-overlay" hidden>
+    <canvas id="links-canvas" tabindex="0" aria-label="A map of everything Cunning Claw is connected to. The same list follows in words."></canvas>
+    <div class="links-head">
+      <div>
+        <div class="panel-title">CONNECTIONS <span id="links-count" class="mcp-count"></span></div>
+        <p class="links-hint">Everything he is attached to. Drag to turn it, scroll to move in, click a light to see what it is.</p>
+      </div>
+      <div id="links-legend" class="links-legend"></div>
+      <button type="button" id="links-close" class="ctl">CLOSE</button>
+    </div>
+    <div id="links-card" class="links-card" hidden></div>
+    <ul id="links-list" class="links-list"></ul>
+  </div>
+
   <div id="mcp-overlay" hidden>
     <div class="mcp-sheet">
       <div class="mcp-head">
@@ -216,6 +231,7 @@
   <script src="md-lite.js"></script>
   <script src="app.js"></script>
   <script src="connectors.js"></script>
+  <script src="links.js"></script>
   <script src="learn.js"></script>
   <script src="pocket-pair.js"></script>
   <script src="updates.js"></script>

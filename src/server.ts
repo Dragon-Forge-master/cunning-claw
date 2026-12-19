@@ -2,6 +2,10 @@ import path from "node:path";
 import express from "express";
 import { addressed, config, CONFIG_FILE, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { spawn } from "node:child_process";
+import { mailAccounts } from "./mail-provider.js";
+import { boxes as remoteBoxes } from "./remote.js";
+import { brainHasKey } from "./brain.js";
+import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
 import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions } from "./tools.js";
@@ -943,6 +947,32 @@ app.get("/api/mcp", (_req, res) => {
     servers: listMcpStates(),
     toolCount: listMcpTools().length,
   });
+});
+
+// ── The map: everything he is attached to, for public/links.js ──────────────
+// Built from each module's own status, cut down to names, states and counts
+// (src/links.ts says why), then redacted like every other answer.
+app.get("/api/links", (_req, res) => {
+  const active = pickBrain("user").id;
+  const mail = mailAccounts();
+  const home = homeWatchStatus();
+  res.json(redactDeep(buildLinks({
+    brains: brainCatalog().map((b) => ({
+      id: b.id, label: b.label, ready: brainHasKey(b), active: b.id === active,
+      local: b.provider === "openai" && isLocalEndpoint(b.baseUrl),
+    })),
+    telegram: { enabled: telegramStatus().enabled, chats: telegramStatus().chats.length },
+    discord: { enabled: discordStatus().enabled, users: discordStatus().users.length },
+    ntfy: { enabled: ntfyStatus().enabled },
+    pocket: { paired: pocket.status().devices > 0 },
+    home: { enabled: home.enabled, link: String(home.link) },
+    mail: { accounts: mail.ok ? mail.accounts.length : 0 },
+    boxes: remoteBoxes().map((b) => ({ id: b.id, label: b.label })),
+    connectors: connectorSnapshot().connectors.map((c) => ({
+      id: c.id, label: c.label, category: c.category, status: c.status, tools: c.tools,
+      configured: c.configured, popular: c.popular, held: c.held.length,
+    })),
+  })));
 });
 
 /** Reconnect all servers — after adding one, or to retry a failed one. */

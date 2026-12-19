@@ -852,3 +852,35 @@ body.compact #mic-btn, body.compact #attach-btn, body.compact #look-btn { min-he
 .where.big .where-frame { cursor: zoom-out; }
 @keyframes where-pulse { 50% { box-shadow: 0 0 0 3px rgba(0,0,0,.55), 0 0 30px 10px var(--amber); } }
 @media (prefers-reduced-motion: reduce) { .where-ring { animation: none; } }
+
+/* The map (public/links.js): the whole glass, a canvas under a thin head. */
+#links-overlay { position: fixed; inset: 0; z-index: 82; background: #01030a; overflow: hidden; }
+#links-overlay[hidden] { display: none; }
+#links-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; outline: none; }
+.links-head {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; gap: 18px;
+  padding: 16px 20px 26px; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(1,3,10,0.85), rgba(1,3,10,0));
+}
+.links-head > div:first-child { flex: 1; min-width: 0; }
+.links-head .ctl { pointer-events: auto; }
+.links-hint { margin: 4px 0 0; font-size: 11px; color: var(--cyan-dim); line-height: 1.5; }
+.links-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 10px; letter-spacing: 1px; color: var(--text); text-transform: uppercase; padding-top: 4px; }
+.links-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.links-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px currentColor; }
+.links-legend i.ring { background: transparent; border: 1.5px solid var(--amber); box-shadow: none; }
+.links-card {
+  position: absolute; width: 250px; padding: 12px 14px; pointer-events: auto;
+  background: rgba(4, 12, 22, 0.92); border: 1px solid var(--cyan-dim); box-shadow: 0 0 24px rgba(53,214,237,0.18);
+  font-family: var(--mono);
+}
+.links-card[hidden] { display: none; }
+.links-card-name { color: #f0fcff; font-size: 14px; letter-spacing: 1px; }
+.links-card-state { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--cyan); margin: 4px 0 8px; }
+.links-card-state[data-state="needs"] { color: var(--amber); }
+.links-card-state[data-state="off"], .links-card-state[data-state="ghost"] { color: var(--cyan-dim); }
+.links-card-detail { font-size: 11px; line-height: 1.5; color: var(--text); }
+.links-card .ctl { margin-top: 10px; }
+/* The same picture in words, for a screen reader; off the glass, not hidden from it. */
+.links-list { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }
+@media (max-width: 720px) { .links-legend { display: none; } .links-hint { display: none; } }

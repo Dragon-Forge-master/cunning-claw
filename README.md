@@ -859,6 +859,17 @@ are billed to that Claude Code sign-in, not to the claw's own key.
 - **What comes back is fenced.** Claude Code read the project's files, so its summary
   is treated as a stranger's words.
 
+**Talk while he works.** A message sent mid-job is no longer refused. A second,
+tool-less call answers it beside the job, knowing only your own words for the job,
+how long it has run and the tool in use; anything that needs tools is put in line
+(five at most) and runs when the job ends. "Stop" clears the line; "stop and …" or
+"instead …" drops the job and takes the new instruction. (`src/aside.ts`)
+
+**MAP** in the header draws everything he is attached to as a space you can turn:
+brains, phone lines, machines and connectors, each lit by its real state, with a
+tool call seen travelling along its link. Names, states and counts only — no ids,
+hosts or addresses. (`src/links.ts`, `public/links.js`)
+
 The HUD's **JOBS** sheet (and the `jobs` tool) is mission control: each job's state,
 one status line, Cancel. Today the foreman's jobs are what it lists.
 
