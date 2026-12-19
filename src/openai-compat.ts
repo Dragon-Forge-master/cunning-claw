@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { completeOllama, isOllama, OllamaError } from "./ollama-native.js";
 import { resolveLocalModel } from "./local-model.js";
 import { config } from "./config.js";
 import { openAiEndpoint, isLocalEndpoint, type BrainSpec } from "./brain.js";
@@ -203,6 +204,20 @@ export type OpenAiCompletion = {
   note?: string;
 };
 
+const NO_TOOLS = /does not support tools|tool.{0,20}not supported/i;
+const TOO_LONG = /longer than the context length|context length|context window|exceeds? the (?:available )?context/i;
+
+function noToolsNote(model: string): string {
+  return `This offline model (${model}) cannot use tools, so I can talk but not act: no files, no browser, no commands. For an offline brain that can, run \`ollama pull llama3.2\` and pick it.`;
+}
+
+/** What to do when a local runtime's context cannot hold the request, with the size it would need. */
+function tooLongNote(model: string, chars: number): string {
+  const tokens = Math.ceil(chars / 3.3 / 1000) * 1000;
+  return `The offline model (${model}) was given too small a memory window for my instructions, which come to about ${tokens.toLocaleString("en-GB")} tokens. ` +
+    `In the Ollama app open Settings and move "Context length" to 64k (32k at the very least), then ask me again. In another runtime, raise its context length the same way.`;
+}
+
 export async function completeOpenAi(opts: {
   spec: BrainSpec;
   system: string;
@@ -244,6 +259,35 @@ export async function completeOpenAi(opts: {
     "Content-Type": "application/json",
   };
 
+  // Ollama is spoken to in its own API, because only there can the claw ask
+  // for a context big enough to hold its instructions (src/ollama-native.ts).
+  if (isLocalEndpoint(brain.baseUrl) && await isOllama(brain.baseUrl)) {
+    const run = (tools?: unknown[]) => completeOllama({
+      baseUrl: brain.baseUrl, model, messages: payload.messages as any[], tools,
+      maxTokens: opts.spec.maxTokens ?? config.maxTokens, onText: opts.onText, signal: opts.signal,
+    });
+    const offered = "tools" in payload ? (payload.tools as unknown[]) : undefined;
+    try {
+      let done;
+      try {
+        done = await run(offered);
+      } catch (err) {
+        if (!(err instanceof OllamaError) || !offered || !NO_TOOLS.test(err.detail)) throw err;
+        note = `${note ? `${note} ` : ""}${noToolsNote(model)}`;
+        done = await run(undefined);
+      }
+      return { ...assemble(done.text, done.calls, done.usage), note };
+    } catch (err: any) {
+      if (opts.signal?.aborted) throw err;
+      if (err instanceof OllamaError) {
+        if (TOO_LONG.test(err.detail)) throw new Error(tooLongNote(model, JSON.stringify(payload).length));
+        throw err;
+      }
+      const code = err?.cause?.code ?? err?.message ?? String(err);
+      throw new Error(`Nothing answered at ${brain.baseUrl} (${code}). Start the local runtime — \`ollama serve\` — or pick a cloud brain.`, { cause: err });
+    }
+  }
+
   // undici reports every network failure as a bare "fetch failed", which is
   // what the HUD showed when Ollama was not running. Name the endpoint and,
   // for a local runtime, the one command that fixes it. An abort is the
@@ -276,12 +320,18 @@ export async function completeOpenAi(opts: {
     // tools"). Refusing to speak for that reason leaves the operator with a
     // dead brain and an error; he can still talk, so he talks, and says once
     // what he cannot do and which model would fix it.
-    if ((res.status === 400 || res.status === 422) && "tools" in payload && /does not support tools|tool.{0,20}not supported/i.test(detail)) {
+    if ((res.status === 400 || res.status === 422) && "tools" in payload && NO_TOOLS.test(detail)) {
       const { tools: _dropped, ...bare } = payload;
       payload = bare;
-      note = `${note ? `${note} ` : ""}This offline model (${model}) cannot use tools, so I can talk but not act: no files, no browser, no commands. For an offline brain that can, run \`ollama pull llama3.2\` and pick it.`;
+      note = `${note ? `${note} ` : ""}${noToolsNote(model)}`;
       res = await post({ ...payload, stream: true });
       if (!res.ok) detail = await res.text();
+    }
+    // A local runtime whose context is smaller than the claw's instructions
+    // (LM Studio, llama.cpp, or an Ollama reached some other way): said in
+    // words the operator can act on, not as the runtime's JSON.
+    if (!res.ok && isLocalEndpoint(brain.baseUrl) && TOO_LONG.test(detail)) {
+      throw new Error(tooLongNote(model, JSON.stringify(payload).length));
     }
     if (!res.ok) {
       // Some local servers refuse stream+tools. Fall back once, non-streaming.

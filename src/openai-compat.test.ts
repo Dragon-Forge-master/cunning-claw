@@ -293,7 +293,7 @@ test("a call that offers no tools sends no tools key at all", async () => {
   }
 });
 
-/** A stand-in Ollama: a list of installed models, and a chat endpoint that behaves as told. */
+/** A stand-in local runtime on the OpenAI door: a list of installed models, and a chat endpoint that behaves as told. */
 async function standInOllama(installed: string[], chat: (body: any, res: http.ServerResponse) => void) {
   const bodies: any[] = [];
   const server = http.createServer((req, res) => {
@@ -304,6 +304,8 @@ async function standInOllama(installed: string[], chat: (body: any, res: http.Se
         res.writeHead(200, { "Content-Type": "application/json" });
         return void res.end(JSON.stringify({ object: "list", data: installed.map((id) => ({ id, object: "model" })) }));
       }
+      // Not Ollama as far as /api/version goes: these tests are of the OpenAI door (LM Studio, llama.cpp).
+      if (req.method === "GET") { res.writeHead(404); return void res.end(); }
       const body = JSON.parse(raw);
       bodies.push(body);
       chat(body, res);
