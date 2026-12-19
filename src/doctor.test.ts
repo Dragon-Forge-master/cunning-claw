@@ -225,3 +225,17 @@ test("doctor: every named email account is listed with the default marked, and t
   assert.equal(broken.status, "warn");
   assert.match(broken.line, /both say Gmail userIndex 0.*data\/email\.json/);
 });
+
+test("doctor: a port held by this claw itself is the good case, not an essential failure", async () => {
+  // Found 19 Dec: the operator ran the doctor while talking to the claw and
+  // was told "Essential checks failed" — the "other process" was the claw.
+  const { portLine } = await import("./doctor.js");
+  assert.deepEqual(portLine(3900, "127.0.0.1", true, null).status, "ok");
+  const own = portLine(3900, "127.0.0.1", false, { kind: "claw", version: "0.7.1" });
+  assert.equal(own.status, "ok");
+  assert.match(own.text, /already running there \(v0\.7\.1\)/);
+  assert.equal(portLine(3900, "127.0.0.1", false, { kind: "claw", version: null }).status, "ok", "an older claw is still a claw");
+  const stranger = portLine(3900, "127.0.0.1", false, { kind: "other" });
+  assert.equal(stranger.status, "fail");
+  assert.match(stranger.text, /not Cunning Claw/);
+});

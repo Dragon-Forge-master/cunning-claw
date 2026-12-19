@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { probePort, type Occupant } from "./port-clash.js";
 import net from "node:net";
 import http from "node:http";
 import path from "node:path";
@@ -117,6 +118,22 @@ export function checkHistoryJson(raw: string | null, file = "data/history.json")
       `${file} is not valid JSON — delete it or restore a backup so the next turn can persist`,
     );
   }
+}
+
+/**
+ * What the port check says. A taken port was always a failure — "stop the
+ * other process" — and the commonest other process is this claw itself,
+ * running as a service while its owner runs the doctor to see why something
+ * else is wrong (19 Dec: "Essential checks failed" on a machine where he was
+ * mid-conversation with it). So the port is asked who it is first
+ * (port-clash.ts), and a claw answering there is the good case, not the bad.
+ */
+export function portLine(port: number, listenHost: string, free: boolean, who: Occupant | null): { status: "ok" | "fail"; text: string } {
+  if (free) return { status: "ok", text: `Port ${port} on ${listenHost} is free` };
+  if (who?.kind === "claw") {
+    return { status: "ok", text: `Port ${port} on ${listenHost}: Cunning Claw is already running there${who.version ? ` (v${who.version})` : ""} — nothing to do` };
+  }
+  return { status: "fail", text: `Port ${port} on ${listenHost} is in use by something that is not Cunning Claw — stop it, or change server.port in claw.config.json` };
 }
 
 async function portFree(port: number, listenHost: string): Promise<boolean> {
@@ -472,14 +489,9 @@ export async function runDoctor(): Promise<DoctorCheck[]> {
 
   const { port, host: listenHost } = config.server;
   const free = await portFree(port, listenHost);
-  out.push(free
-    ? row("port", "ok", true, `Port ${port} on ${listenHost} is free`)
-    : row(
-      "port",
-      "fail",
-      true,
-      `Port ${port} on ${listenHost} is in use — stop the other process or change server.port in claw.config.json`,
-    ));
+  const who = free ? null : await probePort(`http://${listenHost === "0.0.0.0" ? "127.0.0.1" : listenHost}:${port}`);
+  const p = portLine(port, listenHost, free, who);
+  out.push(row("port", p.status, true, p.text));
 
   // The phone lines. Off is fine; a token with no allowlist is the trap —
   // the bot connects and answers nobody, which reads as broken.
