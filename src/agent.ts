@@ -612,6 +612,11 @@ let busy = false;
 let lastMessageAt: number | null = null;
 let turnStartedAt = 0;
 let turnKind: "user" | "heartbeat" = "user";
+// What the turn in flight is for and which tool it is in: all an aside
+// (src/aside.ts) is told about it. The operator's words only — a heartbeat's
+// "message" can carry a finished job's output, so it is never kept here.
+let turnTask = "";
+let turnTool = "";
 /** Set when the operator asks to stop, or when the watchdog gives up on a turn. */
 let abortTurn: AbortController | null = null;
 /** Where the running turn began in history, so a stop can tidy it at once. */
@@ -625,8 +630,69 @@ function maxTurnMs(): number {
   return (config.agent?.maxTurnMinutes ?? 10) * 60_000;
 }
 
-export function turnInFlight(): { busy: boolean; forMs: number; kind: string } {
-  return { busy, forMs: busy ? Date.now() - turnStartedAt : 0, kind: turnKind };
+export function turnInFlight(): { busy: boolean; forMs: number; kind: string; task: string; tool: string; wedged: boolean } {
+  const forMs = busy ? Date.now() - turnStartedAt : 0;
+  return { busy, forMs, kind: turnKind, task: busy ? turnTask : "", tool: busy ? turnTool : "", wedged: busy && forMs > maxTurnMs() };
+}
+
+/**
+ * Called a tick after the agent falls idle — a turn finished, failed or was
+ * abandoned — so a message that was put in line behind it (src/aside.ts) can
+ * run. A hook, like onOperatorTurn, so this module imports nothing upward.
+ */
+let idleHook: (() => void) | null = null;
+
+export function onTurnIdle(fn: (() => void) | null): void {
+  idleHook = fn;
+}
+
+function fallIdle(): void {
+  setImmediate(() => { try { idleHook?.(); } catch { /* a queued message is not worth a crash */ } });
+}
+
+/**
+ * Asides answered while a turn ran. The working conversation never saw them,
+ * so the next operator message carries them in, once, as a note in front of
+ * the operator's words: history is the only memory a later turn has.
+ */
+let asidesToCarry: { question: string; answer: string }[] = [];
+
+export function noteAside(question: string, answer: string): void {
+  asidesToCarry.push({ question, answer });
+  if (asidesToCarry.length > 6) asidesToCarry.shift();
+  try { appendJournal("operator", `(while I was working) ${question}`); appendJournal("cunningclaw", answer); } catch { /* ignore */ }
+}
+
+function withAsides(userMessage: string): string {
+  if (!asidesToCarry.length) return userMessage;
+  const said = asidesToCarry
+    .map((a) => `I asked: ${JSON.stringify(a.question.slice(0, 300))} — you answered: ${JSON.stringify(a.answer.slice(0, 400))}`)
+    .join("; ");
+  asidesToCarry = [];
+  return `[While you were busy with the last job we also spoke, outside this conversation. ${said}]\n\n${userMessage}`;
+}
+
+/**
+ * One question, no tools, no conversation: the call behind an aside. Whatever
+ * is sent here is all the brain sees, so the caller decides what that is.
+ * Spend is counted like any other call.
+ */
+export async function quickAnswer(system: string, user: string, signal?: AbortSignal): Promise<string> {
+  const spec = suggestCheapBrain(user, [], "user") ?? pickBrain("user");
+  if (!brainHasKey(spec)) throw new Error(`Missing key for brain ${spec.id}.`);
+  if (spec.provider === "openai") {
+    const done = await completeOpenAi({
+      spec, system, history: [{ role: "user", content: user }], onText: () => {}, tools: [], signal,
+    });
+    recordUsage(spec, done.usage ?? { inputTokens: 0, outputTokens: 0 });
+    return (done.blocks as { type: string; text?: string }[]).map((b) => (b.type === "text" ? b.text ?? "" : "")).join("").trim();
+  }
+  const res = await client.messages.create(
+    { model: spec.model, max_tokens: 400, system, messages: [{ role: "user", content: user }] },
+    { signal },
+  );
+  recordUsage(spec, { inputTokens: res.usage?.input_tokens ?? 0, outputTokens: res.usage?.output_tokens ?? 0 });
+  return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
 }
 
 /**
@@ -648,6 +714,7 @@ export function cancelTurn(reason: string): boolean {
   saveHistory(history);
   busy = false;
   abortTurn = null;
+  fallIdle();
   return true;
 }
 
@@ -904,6 +971,8 @@ export async function runTurn(
   busy = true;
   turnStartedAt = Date.now();
   turnKind = opts?.kind === "heartbeat" ? "heartbeat" : "user";
+  turnTask = turnKind === "user" ? userMessage : "";
+  turnTool = "";
   // This turn's own controller. The module-level abortTurn is nulled by a
   // stop and replaced by the next turn, so reading it later meant a stopped
   // turn saw "not aborted" (or the next turn's signal), carried on calling
@@ -1012,7 +1081,10 @@ export async function runTurn(
   if (opts?.kind !== "heartbeat" && isSecretReply(lastAssistantText(history), userMessage)) {
     userMessage = "[The operator's reply looked like a password and was not kept. Do not ask for it again; tell them to change it, and give them the command to run themselves.]";
   }
-  history.push({ role: "user", content: stampUserMessage(userMessage, new Date(), stampedAt) });
+  // Asides ride in on the operator's next real message only: a heartbeat or a
+  // practice turn is not the conversation they belong to.
+  const carried = opts?.kind !== "heartbeat" && !practice ? withAsides(userMessage) : userMessage;
+  history.push({ role: "user", content: stampUserMessage(carried, new Date(), stampedAt) });
   // Practice turns keep their own journal (journal.ts), never the real one.
   const journal = (role: "operator" | "cunningclaw", text: string) =>
     practice ? appendJournal(role, text, new Date(), PRACTICE_JOURNAL_DIR) : appendJournal(role, text);
@@ -1218,6 +1290,7 @@ export async function runTurn(
           }
 
           events.emit("tool_start", { name: tu.name, input: tu.input });
+          if (!turnAbort.signal.aborted) turnTool = tu.name;
           // Every fence passes here on its way to the model, so the injection
           // scanner reads them here: invisible characters out, a warning in
           // front of anything that talks to the model, and the turn alarmed.
@@ -1226,6 +1299,7 @@ export async function runTurn(
             { unfenced: isUntrustedToolCall(tu.name, tu.input) },
           );
           const result = screened.output;
+          if (turnTool === tu.name && !turnAbort.signal.aborted) turnTool = "";
           if (screened.flagged) raiseInjectionAlarm(screened.flagged);
 
           // Remember what this exact call answered, and whether it keeps
@@ -1346,6 +1420,7 @@ export async function runTurn(
     if (abortTurn === turnAbort) {
       busy = false;
       abortTurn = null;
+      fallIdle();
     }
   }
 }

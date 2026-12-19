@@ -262,3 +262,31 @@ test("only Google's own endpoint is treated as Gemini direct", () => {
   assert.equal(isGeminiDirect("http://localhost:11434/v1"), false);
   assert.equal(isGeminiDirect("not a url"), false);
 });
+
+test("a call that offers no tools sends no tools key at all", async () => {
+  // An aside (agent.quickAnswer) is a tool-less call. Sent as `tools: []` it
+  // is refused outright by OpenAI's own endpoint ("[] is too short") and by
+  // several local servers, so the operator's question mid-job got no answer.
+  const bodies: any[] = [];
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => { raw += c; });
+    req.on("end", () => {
+      bodies.push(JSON.parse(raw));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Half way." } }], usage: { prompt_tokens: 3, completion_tokens: 2 } }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+  const spec = { id: "t", label: "t", provider: "openai", model: "local-model", baseUrl: url } as any;
+  try {
+    await completeOpenAi({ spec, system: "s", history: [{ role: "user", content: "how's it going?" }], onText: () => {}, tools: [] });
+    assert.equal("tools" in bodies[0], false);
+    // An ordinary call still offers its tools.
+    await completeOpenAi({ spec, system: "s", history: [{ role: "user", content: "hi" }], onText: () => {} });
+    assert.ok(Array.isArray(bodies[1].tools) && bodies[1].tools.length > 0);
+  } finally {
+    server.close();
+  }
+});

@@ -726,6 +726,9 @@ form.pg-say input { flex: 1; background: rgba(4,8,15,0.6); color: var(--text); b
 .approval-card.practice .ttl { color: var(--cyan); }
 .msg.practice { border-style: dashed; opacity: 0.85; }
 .msg.practice::before { content: "PRACTICE · "; color: var(--cyan-dim); font-size: 10px; letter-spacing: 1px; }
+/* Said beside a running job (src/aside.ts): set apart so it is never read as the job's own reply. */
+.msg.aside { border-left: 2px solid var(--cyan-dim); }
+.msg.aside::before { content: attr(data-aside) " · "; color: var(--cyan-dim); font-size: 10px; letter-spacing: 1px; }
 @media (max-width: 900px) {
   #learn-panel { left: 8px; right: 8px; width: auto; top: 96px; }
 }

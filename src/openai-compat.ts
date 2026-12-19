@@ -223,7 +223,9 @@ export async function completeOpenAi(opts: {
   const payload = {
     model: brain.model,
     max_tokens: opts.spec.maxTokens ?? config.maxTokens,
-    tools: openAiToolSchema(opts.mcpTools !== false, opts.tools),
+    // An aside (agent.quickAnswer) offers no tools at all, and several
+    // servers reject an empty list outright, so the key is left off instead.
+    ...(opts.tools && !opts.tools.length ? {} : { tools: openAiToolSchema(opts.mcpTools !== false, opts.tools) }),
     messages: toOpenAiMessages(opts.system, opts.history, { gemini: isGeminiDirect(brain.baseUrl) }),
   };
 

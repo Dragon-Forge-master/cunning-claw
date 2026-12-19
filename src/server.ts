@@ -2,7 +2,8 @@ import path from "node:path";
 import express from "express";
 import { addressed, config, CONFIG_FILE, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { spawn } from "node:child_process";
-import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
+import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
+import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
 import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions } from "./tools.js";
 import { createApprovals } from "./approvals.js";
 import { createLearn } from "./learn.js";
@@ -61,7 +62,7 @@ import { setupNeeded, markLocalReady, localRuntimeReachable, openInBrowser, hasU
 import { saveOwner, applyOwner } from "./owner.js";
 import { pinBrain, catalog as brainCatalog } from "./brain.js";
 import { dietStatus } from "./tool-diet.js";
-import { jobs, TERMINAL_STATES } from "./jobs.js";
+import { jobs, jobsText, TERMINAL_STATES } from "./jobs.js";
 import { foreman, reportText, startForeman } from "./foreman.js";
 import { hostGate } from "./pocket-host.js";
 import { createPocket, POCKET_LARGE_BODIES } from "./pocket.js";
@@ -557,17 +558,22 @@ function acceptChat(raw: string): { status: number; body: unknown } {
   // brain commands included — so nothing typed here runs on the practice ground.
   learn.operatorTurn();
   // A new instruction outranks a turn parked on an unanswered approval.
-  if (approvals.pendingCount() > 0) cancelPendingApprovals("superseded by a new instruction");
+  const hadCards = approvals.pendingCount() > 0;
+  if (hadCards) cancelPendingApprovals("superseded by a new instruction");
   const message = raw.trim();
   if (!message) return { status: 400, body: { error: "Empty message" } };
 
   if (STOP_WORDS.test(message)) {
     const { forMs } = turnInFlight();
+    // Whatever was waiting behind the job goes with it: "stop" that left
+    // three queued requests to start one after another would not be a stop.
+    const dropped = asides.clear();
     const stopped = cancelTurn("operator said stop");
+    const also = dropped ? ` ${dropped} waiting request${dropped === 1 ? "" : "s"} dropped too.` : "";
     broadcast("notice", {
       message: stopped
-        ? `Stopped, ${addressed()} — abandoned after ${Math.round(forMs / 1000)}s.`
-        : `Nothing was running, ${addressed()}.`,
+        ? `Stopped, ${addressed()} — abandoned after ${Math.round(forMs / 1000)}s.${also}`
+        : `Nothing was running, ${addressed()}.${also}`,
     });
     // Also when nothing was running: "stop" while he is reading a reply out
     // means stop reading. stopped: true is what voice.react() cancels on.
@@ -580,9 +586,56 @@ function acceptChat(raw: string): { status: number; body: unknown } {
     broadcast("brain", catalogStatus());
     return { status: 200, body: { ok: true, command: true } };
   }
+  // A turn is in flight. Refusing the message ("Still working on the previous
+  // request") made the operator choose between silence and throwing the job
+  // away; src/aside.ts answers beside the job, or puts the message in line.
+  const flight = turnInFlight();
+  if (flight.busy && !flight.wedged) {
+    if (isRedirect(message)) {
+      asides.clear();
+      if (cancelTurn("the operator gave a new instruction")) {
+        broadcast("notice", { message: `Stopped what I was doing after ${Math.round(flight.forMs / 1000)}s to take that, ${addressed()}.` });
+      }
+      void runTurn(message, agentEvents);
+      return { status: 200, body: { ok: true, redirected: true } };
+    }
+    if (hadCards) {
+      // The card this message just denied belonged to the job in flight, so
+      // the job is winding up rather than working. Nothing to talk beside:
+      // the message runs the moment it has.
+      const ok = asides.queue(message);
+      broadcast("aside", {
+        question: message, queued: ok,
+        answer: ok
+          ? `That card is denied, ${addressed()} — I'll take this as soon as the job has wound up.`
+          : `I already have ${QUEUE_LIMIT} things waiting, ${addressed()} — say "stop" to clear them.`,
+      });
+      return { status: 200, body: { ok: true, queued: ok } };
+    }
+    void asides.take(message);
+    return { status: 200, body: { ok: true, aside: true } };
+  }
   void runTurn(message, agentEvents);
   return { status: 200, body: { ok: true } };
 }
+
+// Talking while he works (src/aside.ts). The aside's brain sees no history and
+// has no tools; what it says goes to the glass and the voice through
+// broadcast, redacted like everything else, and a queued message is the
+// operator's own, run as an ordinary turn once the agent falls idle.
+const asides = createAsides({
+  flight: () => turnInFlight(),
+  ask: (system, user, signal) => quickAnswer(system, user, signal),
+  say: (said) => broadcast("aside", said),
+  run: (message) => { void runTurn(message, agentEvents); },
+  note: (question, answer) => noteAside(question, answer),
+  addressed: () => addressed(),
+  jobs: () => {
+    const live = jobs.list().filter((j) => !TERMINAL_STATES.includes(j.state));
+    return live.length ? jobsText(live) : "";
+  },
+});
+onTurnIdle(() => asides.drain());
 
 // --- Mission control ----------------------------------------------------------
 // The list, a cancel, and a foreman job's report. Behind requireAuth like the
@@ -1136,14 +1189,11 @@ const ptt = createPtt({
     return { file, cut: got.cut };
   },
   hush: () => voice.cancel(),
-  interrupt: (spoken) => {
-    // "Stop" is acceptChat's own business, and says its own line.
-    const flight = turnInFlight();
-    if (!flight.busy || STOP_WORDS.test(spoken)) return;
-    if (cancelTurn("the operator spoke")) {
-      broadcast("notice", { message: `Stopped what I was doing after ${Math.round(flight.forMs / 1000)}s to take what you said, ${addressed()}.` });
-    }
-  },
+  // Speaking used to abandon the job in flight so the words could be heard at
+  // all. They are heard beside it now (src/aside.ts), so the job is only
+  // dropped when the words ask for that — "stop", "stop and …", "instead …" —
+  // and acceptChat is where that is decided, for typed and spoken alike.
+  interrupt: () => {},
   send: (message, spoken) => {
     broadcast("ptt_heard", { text: spoken, looked: message !== spoken });
     const out = acceptChat(message);

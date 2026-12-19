@@ -1220,6 +1220,19 @@ es.addEventListener("notice", (e) => {
   addMsg("system", message);
 });
 
+// An answer given beside a running job (src/aside.ts). Its own bubble, marked,
+// and the job's streaming bubble is closed off so its next words start fresh
+// underneath rather than carrying on above this.
+es.addEventListener("aside", (e) => {
+  const { answer, queued } = sseData(e);
+  if (!answer) return;
+  const span = addMsg("cunningclaw", String(answer));
+  span.parentElement.classList.add("aside");
+  span.parentElement.dataset.aside = queued ? "QUEUED" : "WHILE WORKING";
+  currentBubble = null;
+  chatLog.scrollTop = chatLog.scrollHeight;
+});
+
 // A house event (src/home-events.ts): the doorbell, a door, someone arriving.
 // One system line built from our own fields — textContent via addMsg, as the
 // friendly name came from HA. The still is not shown: it stays on disk.

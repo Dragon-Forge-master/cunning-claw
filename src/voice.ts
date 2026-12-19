@@ -298,6 +298,10 @@ export function react(event: string, data: unknown): void {
       if (turnKind === "heartbeat" && speakingNow) queued = d.text;
       else void speak(d.text);
     }
+  } else if (event === "aside") {
+    // An answer given beside a running job (src/aside.ts). Spoken like a
+    // reply; the job's own reply, when it comes, is spoken after it.
+    if (typeof d.answer === "string" && d.answer) void speak(d.answer);
   } else if (event === "timer_fired") void speak(`${addressed(true)}, a reminder: ${String(d.label ?? "")}`);
   else if (event === "approval_request") {
     // With a passphrase set the operator may not be looking, so the card is

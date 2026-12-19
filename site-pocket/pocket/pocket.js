@@ -671,6 +671,8 @@ const ON_EVENT = {
   job: (j) => { if (j.id) upsertJob(j); },
   agent_error: (d) => addLine("sys", d.message || "The claw hit an error."),
   notice: (d) => addLine("sys", d.message || ""),
+  // Said beside a running job. Its own line, so the job's bubble is untouched.
+  aside: (d) => { if (d.answer) addLine("claw", d.answer); },
 };
 const parseData = (s) => { try { return JSON.parse(s) || {}; } catch { return {}; } };
 

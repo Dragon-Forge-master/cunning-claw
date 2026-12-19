@@ -259,7 +259,7 @@ const LOCKED_EVENTS = new Set(["approval_request", "approval_resolved"]);
  * they are other people's words (pages, inboxes) and the phone does not need
  * them to follow a turn; a tool's name is enough.
  */
-const UNLOCKED_EVENTS = new Set(["turn_start", "text", "tool_start", "turn_done", "agent_error", "notice", "job"]);
+const UNLOCKED_EVENTS = new Set(["turn_start", "text", "tool_start", "turn_done", "agent_error", "notice", "job", "aside"]);
 
 /** How many receipts a phone remembers filing, so it can correct its own and only its own. */
 const RECEIPTS_REMEMBERED = 20;
