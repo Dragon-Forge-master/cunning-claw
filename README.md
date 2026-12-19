@@ -879,6 +879,16 @@ is about to play and sends the numbers ahead, so the crown around the core follo
 his actual speech — out from the core when he speaks, in from the rim, in red, when
 you do. (`src/voice-level.ts`)
 
+**LIVE: an open mic, and a claw that waits to be spoken to.** With local ears,
+LIVE leaves the mic open. Each stretch of speech is turned into words on this
+machine and then one question is asked of it: was that said to him? His name said
+as a call ("Claw, what's the time?") — yes. Otherwise, if he is not in conversation,
+it is ignored on the spot and nothing leaves the machine. If he is — working,
+or within twenty seconds of speaking — a tool-less brain is asked whether it was a
+reply to him, and only a clear yes is taken. What is ignored is not shown, not
+journalled and not kept. Checked with a stand-in recogniser and a recorded room,
+not yet with a real microphone. (`src/addressed.ts`, `public/live.js`)
+
 **MAP** in the header draws everything he is attached to as a space you can turn:
 brains, phone lines, machines and connectors, each lit by its real state, with a
 tool call seen travelling along its link. Names, states and counts only — no ids,

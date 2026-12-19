@@ -35,6 +35,7 @@ src/aside.ts       talking while he works: a tool-less answer beside a running t
 src/links.ts       the map: one list of everything he is attached to, cut to names, states and counts (public/links.js draws it)
 src/voice-cloud.ts the optional ElevenLabs voice: the request, the refusals in plain words, the account's own voice list
 src/voice-level.ts how loud the voice is, 25 values a second, so the reactor moves with it (numbers only, never sound)
+src/addressed.ts   the open mic's "was that said to him?": his name, or a judged reply while in conversation; the rest dropped
 src/marketing.ts   the consent register and the guard on every marketing send (marketing_audience, send_email, vendor MCP sends)
 src/wall.ts        site_wall: the site's "ask the forge" wall — fenced reads, every publish behind a card
 src/connector-guide.ts connector_guide: how each catalogue connector signs in, and the steps, from the catalogue

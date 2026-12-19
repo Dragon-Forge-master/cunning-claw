@@ -6,6 +6,7 @@ import { mailAccounts } from "./mail-provider.js";
 import { boxes as remoteBoxes } from "./remote.js";
 import { brainHasKey } from "./brain.js";
 import { ELEVEN_KEY_ENV, listElevenVoices } from "./voice-cloud.js";
+import { createAddressed } from "./addressed.js";
 import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
@@ -269,7 +270,12 @@ function broadcast(event: string, data: unknown): void {
   // Server-side voice: which events speak, which stop it, and why a heartbeat
   // waits its turn, live in voice.react() where they are tested.
   voice.react(event, data);
+  // What he last said and when, for the open mic's "was that said to him?"
+  // (src/addressed.ts): a reply in the seconds after he speaks needs no name.
+  const said = event === "turn_done" ? (data as any)?.text : event === "aside" ? (data as any)?.answer : "";
+  if (typeof said === "string" && said.trim()) lastSaid = { text: said, at: Date.now() };
 }
+let lastSaid = { text: "", at: 0 };
 
 // Mission control: every change to a job reaches the HUD through the one
 // redacted chokepoint, never a side channel.
@@ -278,7 +284,11 @@ jobs.setEmitter((job) => broadcast("job", job));
 // The HUD's mic must know when the speakers are talking, or it hears the claw
 // and posts the reply back as the operator's words (24 Oct). The spoken text
 // rides along so the HUD can also recognise an echo that slips past the pause.
-voice.onSpeaking((state) => broadcast("speaking", state));
+voice.onSpeaking((state) => {
+  broadcast("speaking", state);
+  // The follow-up window runs from when he stops talking, not from when the text arrived.
+  if (!state.on && lastSaid.at) lastSaid = { ...lastSaid, at: Date.now() };
+});
 // How loud his voice is, for the reactor: numbers only, never sound (src/voice-level.ts).
 voice.onLevels((batch) => broadcast("voice_wave", batch));
 
@@ -643,6 +653,25 @@ const asides = createAsides({
   },
 });
 onTurnIdle(() => asides.drain());
+
+// The open mic (the HUD's LIVE switch). Everything it hears comes here as text
+// and is dropped unless it was said to him (src/addressed.ts): his name, or a
+// reply while he is in conversation. What is dropped is not journalled, not
+// broadcast and not kept; what is taken is an operator message like any other.
+const hearing = createAddressed({
+  now: () => Date.now(),
+  conversation: () => ({ busy: turnInFlight().busy, speaking: voice.isSpeaking(), lastSpokeAt: lastSaid.at, lastReply: lastSaid.text }),
+  judge: (system, user) => quickAnswer(system, user),
+  names: () => [String(config.persona?.name ?? "")],
+  addressed: () => addressed(),
+});
+app.post("/api/heard", async (req, res) => {
+  const verdict = await hearing.heard(String(req.body?.text ?? ""));
+  if (!verdict.take) return res.json({ taken: false, why: verdict.why });
+  broadcast("ptt_heard", { text: verdict.text, looked: false });
+  const out = acceptChat(verdict.text);
+  res.status(out.status).json({ taken: out.status === 200, why: verdict.why });
+});
 
 // --- Mission control ----------------------------------------------------------
 // The list, a cancel, and a foreman job's report. Behind requireAuth like the

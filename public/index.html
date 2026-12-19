@@ -43,6 +43,7 @@
         <button id="voice-pick" class="ctl" aria-haspopup="menu" aria-expanded="false" title="Which voice he speaks with">LOCAL</button>
         <button id="voice-speed" class="ctl" title="How fast he speaks. Click to change.">1.0×</button>
         <button id="wake-toggle" class="ctl" title="Always listening for 'Claw'">WAKE</button>
+        <button id="live-toggle" class="ctl" title="Leave the mic open. He answers to his name, or to a reply just after he speaks, and ignores other talk in the room. Local ears only.">LIVE</button>
         <button id="say-toggle" class="ctl" title="Answer approval cards by voice: say 'approve' and the two words on the card">SAY</button>
         <a href="/board" class="ctl" title="The Forge Board" style="text-decoration:none;line-height:1.9">BOARD</a>
         <a href="/docs" class="ctl" title="The Desk — notes and documents, shared with the claw" style="text-decoration:none;line-height:1.9">DESK</a>
@@ -69,6 +70,7 @@
         <div id="spend-chip"></div>
         <div id="ears-chip" title="Which speech-to-text hears the mic"></div>
         <div id="voice-chip" title="Which voice he speaks with"></div>
+        <div id="live-chip" title="The open mic: what he is waiting for"></div>
       </section>
 
       <section id="chat-panel">
@@ -235,6 +237,7 @@
   <script src="connectors.js"></script>
   <script src="links.js"></script>
   <script src="voice-menu.js"></script>
+  <script src="live.js"></script>
   <script src="learn.js"></script>
   <script src="pocket-pair.js"></script>
   <script src="updates.js"></script>
