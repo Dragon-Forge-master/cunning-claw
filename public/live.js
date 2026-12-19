@@ -88,7 +88,7 @@
 
   async function start() {
     if (ears.engine !== "whisper") {
-      return addMsg("system", "LIVE leaves the mic open, so it only runs with local ears: the room is never sent to a cloud recogniser. Set up local ears first (the ears line under the reactor says which is in use).");
+      return addMsg("system", "LIVE leaves the mic open, so it only runs with local ears: the room is never sent to a cloud recogniser. Set up local ears first." + privateEarsFix());
     }
     try {
       stream = await navigator.mediaDevices.getUserMedia({

@@ -1093,6 +1093,12 @@ function localMicClick() {
   startLocalDictation();
 }
 
+/** " For private ears, <this system's own steps>." — or nothing, when the server gave none. */
+function privateEarsFix() {
+  const fix = String(ears.detail || "").split("For local ears, ")[1];
+  return fix ? ` For private ears, ${fix.replace(/[.\s]*$/, "")}.` : "";
+}
+
 micBtn.addEventListener("click", async () => {
   await earsReady;
   if (ears.engine === "whisper") return localMicClick();
@@ -1100,13 +1106,16 @@ micBtn.addEventListener("click", async () => {
     if (!warnedCloudEars && !recognizer) {
       warnedCloudEars = true;
       const { cloud } = earsLabel(ears, navigator.userAgent, navigator.vendor);
-      addMsg("system", `Browser ears: what you say is sent to ${cloud} to be transcribed. For private ears, run ./setup-ears.sh (npm run doctor shows the fix).`);
+      // The fix is the platform's own (earsFix in src/ears.ts, carried in
+      // ears.detail). This line used to name ./setup-ears.sh and npm to
+      // everyone, including an installed Windows claw that has neither.
+      addMsg("system", `Browser ears: what you say is sent to ${cloud} to be transcribed.${privateEarsFix()}`);
     }
     return browserMicClick();
   }
   addMsg("system", ears.engine === "off"
     ? `The mic is off — ${ears.detail}`
-    : "No speech recognition here: this browser has none and whisper.cpp is not set up. Run ./setup-ears.sh.");
+    : `No speech recognition here: this browser has none and whisper.cpp is not set up.${privateEarsFix()}`);
 });
 
 // ---------------------------------------------------------------------------
