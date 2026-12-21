@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { normaliseSystemVoice } from "./hud-prefs.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -737,17 +738,84 @@ async function speakWithCloud(text: string, local: () => void): Promise<void> {
  * Windows' built-in speech synthesis, the counterpart to `say` on macOS.
  * Runs detached so it can be cancelled the same way as the other engines.
  */
-function speakWithSapi(text: string): void {
-  const child = spawnProc(
-    POWERSHELL,
-    psArgs(
-      "Add-Type -AssemblyName System.Speech;" +
-      `$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$s.Rate=${sapiRate()};$s.Speak(${win.psQuote(text)});`,
-    ),
-    { stdio: "ignore" },
-  );
+function speakWithSapi(text: string, voice = systemVoice): void {
+  const child = spawnProc(POWERSHELL, psArgs(sapiScript(text, voice, sapiRate())), { stdio: "ignore" });
   child.on("error", () => {});
   track([child]);
+}
+
+// --- The computer's own voices (Windows) ----------------------------------------
+// He used whichever voice Windows had set as its default, with no way to choose
+// another from the HUD (asked for 21 Dec 2026). The choice is a name kept in the
+// HUD's preferences; an empty name is the default. A voice that has gone (an
+// update removed it) is not an error: SelectVoice fails inside a try and the
+// default speaks instead.
+
+let systemVoice = "";
+
+export function setSystemVoice(name: string): void {
+  systemVoice = normaliseSystemVoice(name) ?? "";
+}
+
+export function chosenSystemVoice(): string {
+  return systemVoice;
+}
+
+/** The PowerShell that speaks `text`: the chosen voice if it is there, at the HUD's speed. */
+export function sapiScript(text: string, voice: string, rate: number): string {
+  const name = normaliseSystemVoice(voice);
+  return "Add-Type -AssemblyName System.Speech;" +
+    "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;" +
+    (name ? `try{$s.SelectVoice(${win.psQuote(name)})}catch{};` : "") +
+    `$s.Rate=${rate};$s.Speak(${win.psQuote(text)});`;
+}
+
+export interface SystemVoice {
+  name: string;
+  /** Language and country, e.g. "en-GB". */
+  culture: string;
+  gender: string;
+}
+
+/** One voice a line, "name|culture|gender", as the listing script prints them. */
+export function parseSystemVoices(stdout: string): SystemVoice[] {
+  const out: SystemVoice[] = [];
+  for (const line of String(stdout ?? "").split(/\r?\n/)) {
+    const [name = "", culture = "", gender = ""] = line.trim().split("|");
+    if (normaliseSystemVoice(name) && name.trim() && out.every((v) => v.name !== name.trim())) {
+      out.push({ name: name.trim(), culture: /^[A-Za-z-]{2,12}$/.test(culture) ? culture : "", gender: /^[A-Za-z]{1,12}$/.test(gender) ? gender : "" });
+    }
+  }
+  return out;
+}
+
+const LIST_SCRIPT =
+  "Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;" +
+  "foreach($v in $s.GetInstalledVoices()){if($v.Enabled){$i=$v.VoiceInfo;'{0}|{1}|{2}' -f $i.Name,$i.Culture.Name,$i.Gender}}";
+
+let voiceList: { at: number; voices: SystemVoice[] } | null = null;
+
+/**
+ * The voices this computer has, for the voice menu. Windows only for now: on
+ * Linux and macOS the choice is Piper's model or the `say` voice in the config.
+ * Kept for a minute, because the menu asks each time it opens.
+ */
+export async function listSystemVoices(
+  run: (script: string) => Promise<string> = (script) => win.runPs(script, 15000),
+  now: () => number = Date.now,
+): Promise<SystemVoice[]> {
+  if (host() !== "win32") return [];
+  if (voiceList && now() - voiceList.at < 60_000) return voiceList.voices;
+  let voices: SystemVoice[] = [];
+  try {
+    voices = parseSystemVoices(await run(LIST_SCRIPT));
+  } catch { /* no PowerShell, or System.Speech missing: no list, and the default still speaks */ }
+  voiceList = { at: now(), voices };
+  return voices;
+}
+
+export function forgetSystemVoicesForTests(): void {
+  voiceList = null;
 }
 
 /** Speak a sample with an explicit Piper model or spd/`say` voice — used by the auditioner. */
@@ -776,6 +844,10 @@ export async function sample(opts: { model?: string; voiceName?: string; text: s
     }
     if (opts.voiceName && engine === "say") {
       speakWithSay(clean, opts.voiceName);
+      return;
+    }
+    if (opts.voiceName && engine === "sapi") {
+      speakWithSapi(clean, opts.voiceName);
       return;
     }
     await speak(clean);

@@ -12,11 +12,16 @@
   const button = $("voice-pick");
   if (!button) return;
   let menu = null;
-  let current = { on: false, keySet: false, ready: false, voiceId: "", voiceName: "" };
+  let current = { on: false, keySet: false, ready: false, voiceId: "", voiceName: "", systemVoice: "" };
+
+  /** "Microsoft Hazel Desktop" is "Hazel" on a button. */
+  const shortName = (name) => String(name || "").replace(/^Microsoft\s+/i, "").replace(/\s+Desktop$/i, "").trim();
 
   function paint(status) {
     if (status && typeof status === "object") current = { ...current, ...status };
-    button.textContent = current.ready ? (current.voiceName || "ELEVENLABS").toUpperCase().slice(0, 14) : "LOCAL";
+    button.textContent = current.ready
+      ? (current.voiceName || "ELEVENLABS").toUpperCase().slice(0, 14)
+      : current.systemVoice ? shortName(current.systemVoice).toUpperCase().slice(0, 14) : "LOCAL";
     button.classList.toggle("cloud", Boolean(current.ready));
     button.title = current.ready
       ? "He is speaking with an ElevenLabs voice — his words are sent to ElevenLabs. Click to change."
@@ -66,17 +71,19 @@
     return p;
   }
 
-  async function choose(pref, line) {
+  async function choose(pref, line, system) {
+    // A computer voice turns the cloud voice off; a cloud voice leaves the computer one chosen for later.
+    const body = system === undefined ? { cloudVoice: pref } : { cloudVoice: pref, systemVoice: system };
     const saved = await fetch("/api/hud-prefs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cloudVoice: pref }),
+      body: JSON.stringify(body),
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const kept = saved && saved.cloudVoice;
-    if (!kept || kept.on !== pref.on || kept.voiceId !== pref.voiceId) {
+    if (!kept || kept.on !== pref.on || kept.voiceId !== pref.voiceId || (system !== undefined && saved.systemVoice !== system)) {
       return window.addMsg && window.addMsg("system", "⚠ The voice could not be changed.");
     }
-    paint({ on: kept.on, voiceId: kept.voiceId, voiceName: kept.voiceName, ready: kept.on && current.keySet });
+    paint({ on: kept.on, voiceId: kept.voiceId, voiceName: kept.voiceName, ready: kept.on && current.keySet, systemVoice: saved.systemVoice });
     // Heard at once, in the voice just chosen: the only real test of a voice.
     fetch("/api/voice/sample", {
       method: "POST",
@@ -90,8 +97,12 @@
     menu.className = "font-menu voice-menu";
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", "Voice");
-    menu.appendChild(item("This machine — private", !current.ready, () =>
-      choose({ on: false, voiceId: current.voiceId, voiceName: current.voiceName }, "Back to my own voice. Nothing I say leaves this machine.")));
+    const off = () => ({ on: false, voiceId: current.voiceId, voiceName: current.voiceName });
+    menu.appendChild(item("This machine — default voice", !current.ready && !current.systemVoice, () =>
+      choose(off(), "Back to my own voice. Nothing I say leaves this machine.", "")));
+    // The computer's own voices sit straight under it: free, and nothing leaves the machine.
+    const ownSlot = document.createElement("div");
+    menu.appendChild(ownSlot);
     const wait = note("Looking for your ElevenLabs voices…");
     menu.appendChild(wait);
     document.body.appendChild(menu);
@@ -104,7 +115,16 @@
     document.addEventListener("keydown", onKey, true);
 
     const mine = menu;
-    const data = await fetch("/api/voice/cloud").then((res) => res.json()).catch(() => ({ error: "The claw did not answer." }));
+    const [own, data] = await Promise.all([
+      fetch("/api/voice/system").then((res) => res.json()).catch(() => ({ voices: [] })),
+      fetch("/api/voice/cloud").then((res) => res.json()).catch(() => ({ error: "The claw did not answer." })),
+    ]);
+    if (menu !== mine) return;
+    for (const v of Array.isArray(own.voices) ? own.voices : []) {
+      const label = `This machine — ${shortName(v.name)}${v.culture ? ` (${v.culture})` : ""}`;
+      ownSlot.appendChild(item(label, !current.ready && current.systemVoice === v.name, () =>
+        choose(off(), "This is how I sound now. Nothing I say leaves this machine.", String(v.name))));
+    }
     if (menu !== mine) return; // closed while it was looking
     wait.remove();
     current.keySet = Boolean(data.keySet);

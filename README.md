@@ -874,6 +874,10 @@ credits) he says it with his own voice and tells you once. Voice notes to Telegr
 stay on Piper. Checked against a stand-in for their API, not yet against the real
 service. (`src/voice-cloud.ts`)
 
+**Windows' own voices.** On Windows the voice menu (**LOCAL** in the header) lists the
+voices Windows has installed — Hazel, George, Zira and so on — and he speaks with the one
+you pick, free and offline. Untried on a real Windows machine.
+
 **The reactor moves with the voice.** The server measures the loudness of what it
 is about to play and sends the numbers ahead, so the crown around the core follows
 his actual speech — out from the core when he speaks, in from the rim, in red, when

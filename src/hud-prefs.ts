@@ -64,9 +64,23 @@ export function normaliseCloudVoice(raw: unknown): CloudVoicePref | null {
   return { on: r.on, voiceId, voiceName };
 }
 
-export type HudPrefs = { font: HudFont; voiceSpeed: number; pttLooks: boolean; cloudVoice: CloudVoicePref };
+/**
+ * systemVoice: which of the computer's own voices he speaks with, by name — on
+ * Windows "Microsoft Hazel Desktop" and the like. Empty is the system default.
+ * Asked for on 21 Dec 2026: on Windows he could only use whatever voice Windows
+ * had set as its default. The name ends up inside a PowerShell command, so only
+ * plain characters are kept; anything else is refused, not cleaned.
+ */
+export function normaliseSystemVoice(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const name = raw.trim();
+  if (!name) return "";
+  return /^[\p{L}\p{N} .,()'-]{1,80}$/u.test(name) ? name : null;
+}
 
-export const DEFAULT_PREFS: HudPrefs = { font: "standard", voiceSpeed: 1, pttLooks: true, cloudVoice: { on: false, voiceId: "", voiceName: "" } };
+export type HudPrefs = { font: HudFont; voiceSpeed: number; pttLooks: boolean; cloudVoice: CloudVoicePref; systemVoice: string };
+
+export const DEFAULT_PREFS: HudPrefs = { font: "standard", voiceSpeed: 1, pttLooks: true, cloudVoice: { on: false, voiceId: "", voiceName: "" }, systemVoice: "" };
 
 const FILE = "hud-prefs.json";
 
@@ -79,6 +93,7 @@ export function normalisePrefs(raw: unknown): HudPrefs {
     voiceSpeed: normaliseVoiceSpeed(r.voiceSpeed) ?? DEFAULT_PREFS.voiceSpeed,
     pttLooks: typeof r.pttLooks === "boolean" ? r.pttLooks : DEFAULT_PREFS.pttLooks,
     cloudVoice: normaliseCloudVoice(r.cloudVoice) ?? { ...DEFAULT_PREFS.cloudVoice },
+    systemVoice: normaliseSystemVoice(r.systemVoice) ?? "",
   };
 }
 
@@ -101,6 +116,8 @@ export function savePrefs(dir: string, update: unknown): HudPrefs {
   if (typeof u.pttLooks === "boolean") next.pttLooks = u.pttLooks;
   const cloudVoice = normaliseCloudVoice(u.cloudVoice);
   if (cloudVoice) next.cloudVoice = cloudVoice;
+  const systemVoice = normaliseSystemVoice(u.systemVoice);
+  if (systemVoice !== null) next.systemVoice = systemVoice;
   fs.mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, FILE + ".tmp");
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");

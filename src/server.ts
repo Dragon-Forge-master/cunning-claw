@@ -1074,7 +1074,7 @@ app.get("/api/status", async (_req, res) => {
     serverVoice: (await voice.isAvailable()) && voice.isEnabled(),
     serverVoiceAvailable: await voice.isAvailable(),
     // Whether his words are leaving the machine to be spoken (src/voice-cloud.ts).
-    cloudVoice: { ...voice.cloudStatus(), voiceName: loadPrefs(DATA_DIR).cloudVoice.voiceName },
+    cloudVoice: { ...voice.cloudStatus(), voiceName: loadPrefs(DATA_DIR).cloudVoice.voiceName, systemVoice: voice.chosenSystemVoice() },
     voiceEngine: (await voice.detect()).engine,
     voiceDetail: (await voice.detect()).detail,
     ears: ears.earsStatus(await ears.detectEars()),
@@ -1215,10 +1215,18 @@ app.post("/api/hud-prefs", (req, res) => {
   const prefs = savePrefs(DATA_DIR, req.body);
   voice.setSpeed(prefs.voiceSpeed);   // the next thing he says is at the new pace
   voice.setCloud(prefs.cloudVoice);
+  voice.setSystemVoice(prefs.systemVoice);
   res.json(prefs);
 });
 voice.setSpeed(loadPrefs(DATA_DIR).voiceSpeed);
 voice.setCloud(loadPrefs(DATA_DIR).cloudVoice);
+voice.setSystemVoice(loadPrefs(DATA_DIR).systemVoice);
+
+// The computer's own voices, for the voice menu (Windows: Hazel, George, Zira …).
+// Asked for only when the menu opens; nothing is sent anywhere.
+app.get("/api/voice/system", async (_req, res) => {
+  res.json({ voices: await voice.listSystemVoices(), chosen: voice.chosenSystemVoice() });
+});
 // The cloud voice failed and the local one spoke instead: said once, in words.
 voice.onCloudFault((why) => broadcast("notice", { message: `${why} I used my own voice instead, ${addressed()}.` }));
 

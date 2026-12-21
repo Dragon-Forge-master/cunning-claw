@@ -80,3 +80,18 @@ test("the cloud voice is off until it is chosen, and a malformed choice changes 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the computer voice is a plain name or the default, and a name that could carry a command is refused", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-prefs-system-"));
+  try {
+    assert.equal(loadPrefs(dir).systemVoice, "");
+    assert.equal(savePrefs(dir, { systemVoice: "Microsoft Hazel Desktop" }).systemVoice, "Microsoft Hazel Desktop");
+    for (const bad of ["Hazel'); calc; ('", "$(calc)", "a".repeat(81), 7, null]) {
+      assert.equal(savePrefs(dir, { systemVoice: bad }).systemVoice, "Microsoft Hazel Desktop", JSON.stringify(bad));
+    }
+    assert.equal(savePrefs(dir, { voiceSpeed: 1.2 }).systemVoice, "Microsoft Hazel Desktop", "kept when something else changes");
+    assert.equal(savePrefs(dir, { systemVoice: "" }).systemVoice, "", "and back to the default");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

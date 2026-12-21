@@ -23,7 +23,9 @@ import {
   synthesise,
   wrapPcmToWav,
   type SpeakingState, piperLengthScale, sapiRate, sayRate, setSpeed, spdRate,
-  cloudStatus, onCloudFault, onLevels, setCloud, setCloudPlayerForTests, setFetchForTests, type VoiceLevels } from "./voice.js";
+  cloudStatus, onCloudFault, onLevels, setCloud, setCloudPlayerForTests, setFetchForTests, type VoiceLevels,
+  forgetSystemVoicesForTests, listSystemVoices, parseSystemVoices, sapiScript, setSystemVoice } from "./voice.js";
+import { setHostForTests } from "./platform.js";
 import { config } from "./config.js";
 
 test("WAV wrapper is a real RIFF header over the PCM payload", () => {
@@ -599,5 +601,68 @@ test("a machine with no voice of its own still speaks, and samples, with a chose
     assert.equal(calls, 2);
   } finally {
     endCloud();
+  }
+});
+
+// --- The computer's own voices (Windows) -----------------------------------------
+
+test("a chosen Windows voice is selected before he speaks, and a gone one falls back to the default", async () => {
+  // Asked for 21 Dec 2026: on Windows he could only use the system default.
+  useEngine({ engine: "sapi", detail: "Windows speech synthesis" });
+  try {
+    setSystemVoice("Microsoft Hazel Desktop");
+    await speak("Good evening.");
+    const script = speakers().at(-1)!.args.at(-1)!;
+    assert.match(script, /try\{\$s\.SelectVoice\('Microsoft Hazel Desktop'\)\}catch\{\};/, "inside a try: a removed voice must not silence him");
+    assert.ok(script.indexOf("SelectVoice") < script.indexOf("Speak("));
+    setSystemVoice("");
+    await speak("And the default.");
+    assert.ok(!speakers().at(-1)!.args.at(-1)!.includes("SelectVoice"));
+  } finally {
+    setSystemVoice("");
+    cancel();
+  }
+});
+
+test("a voice name cannot carry PowerShell: anything but plain characters is refused", () => {
+  setSystemVoice("Hazel'); Remove-Item C:\\ -Recurse; ('");
+  assert.ok(!sapiScript("hi", "Hazel'); Remove-Item C:\\ -Recurse; ('", 0).includes("SelectVoice"));
+  assert.ok(!sapiScript("hi", "$(calc)", 0).includes("SelectVoice"));
+  assert.match(sapiScript("it's", "Microsoft George Desktop", 2), /SelectVoice\('Microsoft George Desktop'\).*\$s\.Rate=2;\$s\.Speak\('it''s'\)/);
+  setSystemVoice("");
+});
+
+test("hearing a voice from the menu uses that voice, once, without choosing it", async () => {
+  useEngine({ engine: "sapi", detail: "Windows speech synthesis" });
+  try {
+    await sample({ voiceName: "Microsoft Zira Desktop", text: "This is how I sound now." });
+    assert.match(speakers().at(-1)!.args.at(-1)!, /SelectVoice\('Microsoft Zira Desktop'\)/);
+    await speak("Then my usual voice.");
+    assert.ok(!speakers().at(-1)!.args.at(-1)!.includes("SelectVoice"));
+  } finally {
+    cancel();
+  }
+});
+
+test("the voice list is read from Windows, cleaned, and asked for once a minute", async () => {
+  assert.deepEqual(parseSystemVoices("Microsoft Hazel Desktop|en-GB|Female\r\nMicrosoft David Desktop|en-US|Male\r\nbad;name|en-GB|Male\r\n\r\nMicrosoft Hazel Desktop|en-GB|Female\r\n"), [
+    { name: "Microsoft Hazel Desktop", culture: "en-GB", gender: "Female" },
+    { name: "Microsoft David Desktop", culture: "en-US", gender: "Male" },
+  ]);
+  forgetSystemVoicesForTests();
+  setHostForTests("linux");
+  assert.deepEqual(await listSystemVoices(async () => { throw new Error("not asked"); }), [], "only Windows is asked");
+  setHostForTests("win32");
+  let asked = 0;
+  const run = async (script: string) => { asked++; assert.match(script, /GetInstalledVoices/); return "Microsoft George Desktop|en-GB|Male\r\n"; };
+  try {
+    assert.equal((await listSystemVoices(run, () => 1000))[0]!.name, "Microsoft George Desktop");
+    await listSystemVoices(run, () => 30_000);
+    assert.equal(asked, 1);
+    forgetSystemVoicesForTests();
+    assert.deepEqual(await listSystemVoices(async () => { throw new Error("no PowerShell"); }), [], "a failure is an empty list, not a crash");
+  } finally {
+    setHostForTests(null);
+    forgetSystemVoicesForTests();
   }
 });
