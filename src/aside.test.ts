@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { asidePrompt, claimsProgress, createAsides, factualLine, isRedirect, parseReply, QUEUE_LIMIT, type AsideSaid, type Flight } from "./aside.js";
 
 /** A stand-in for the agent, the brain and the glass. */
@@ -100,6 +101,33 @@ test("stop drops everything waiting and a half-thought answer with it", async ()
   assert.deepEqual(state.ran, []);
 });
 
+test("stop also drops a message still waiting to be looked at behind another", async () => {
+  // Found 22 Dec 2026: it was in no list, so stop reported nothing dropped and
+  // it then started as a fresh job.
+  const { state, asides } = rig();
+  let release!: (text: string) => void;
+  state.reply = () => new Promise((resolve) => { release = resolve; });
+  const first = asides.take("how's it going?");
+  const second = asides.take("then empty the old invoices folder");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(asides.clear(), 1);
+  state.flight = { ...state.flight, busy: false };
+  release("Fine.");
+  await Promise.all([first, second]);
+  assert.deepEqual(state.ran, []);
+  // What is said after the stop is a new instruction, and is taken.
+  await asides.take("right, tidy the desk");
+  assert.deepEqual(state.ran, ["right, tidy the desk"]);
+});
+
+test("the STOP button empties the queue before it ends the turn", () => {
+  // Ending a turn runs whatever waits, so the order is the whole point.
+  const src = fs.readFileSync(new URL("./server.ts", import.meta.url), "utf-8");
+  const cancel = src.slice(src.indexOf('app.post("/api/cancel"'), src.indexOf("const STOP_WORDS"));
+  const cleared = cancel.indexOf("asides.clear()");
+  assert.ok(cleared > 0 && cleared < cancel.indexOf("cancelTurn("));
+});
+
 test("a heartbeat in flight is not discussed: the message waits and runs as itself", async () => {
   // A heartbeat's message can carry a finished job's output, which is not the
   // operator's text, so no brain is asked about it.
@@ -161,10 +189,13 @@ test("claims of progress are recognised; plain facts and ordinary talk are left 
   for (const claim of [
     "Everything is proceeding according to plan.", "It's going well, sir.", "Nearly done.", "It should be finished shortly.",
     "I've downloaded the model and I'm installing it now.", "I have already deleted the old one.", "Won't be long now, sir.", "All on track.",
+    "I\u2019ve finished the swap.", "The files have been swapped.", "It will be shortly, sir.",
   ]) assert.equal(claimsProgress(claim), true, claim);
   for (const fine of [
     "I'm tidying the downloads folder, sir. It has been running about two minutes.", "Hello, sir. I am still working on the task you gave me.",
     "Cardiff is the capital of Wales.", "I can't see the results from here, sir.", "It is ten past four.",
+    "The Treaty of Versailles followed shortly after.", "Bake until nearly done, then add the cheese.",
+    "Your train is on track for five.", "I can't say it's nearly done, sir.",
   ]) assert.equal(claimsProgress(fine), false, fine);
   assert.match(factualLine({ owner: "boss", forMs: 30_000, tool: "" }), /under a minute\. You'll have/);
 });

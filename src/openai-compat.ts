@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { completeOllama, isOllama, OllamaError } from "./ollama-native.js";
+import { completeOllama, isOllama, OllamaError, promptChars, toNativeMessages } from "./ollama-native.js";
 import { resolveLocalModel } from "./local-model.js";
 import { config } from "./config.js";
 import { openAiEndpoint, isLocalEndpoint, type BrainSpec } from "./brain.js";
@@ -280,10 +280,10 @@ export async function completeOpenAi(opts: {
     } catch (err: any) {
       if (opts.signal?.aborted) throw err;
       if (err instanceof OllamaError) {
-        if (TOO_LONG.test(err.detail)) throw new Error(tooLongNote(model, JSON.stringify(payload).length));
+        if (TOO_LONG.test(err.detail)) throw new Error(tooLongNote(model, promptChars(toNativeMessages(payload.messages as any[]), payload.tools as unknown[] | undefined)));
         throw err;
       }
-      const code = err?.cause?.code ?? err?.message ?? String(err);
+      const code = err?.cause?.code ?? err?.code ?? err?.message ?? String(err);
       throw new Error(`Nothing answered at ${brain.baseUrl} (${code}). Start the local runtime — \`ollama serve\` — or pick a cloud brain.`, { cause: err });
     }
   }
@@ -331,7 +331,7 @@ export async function completeOpenAi(opts: {
     // (LM Studio, llama.cpp, or an Ollama reached some other way): said in
     // words the operator can act on, not as the runtime's JSON.
     if (!res.ok && isLocalEndpoint(brain.baseUrl) && TOO_LONG.test(detail)) {
-      throw new Error(tooLongNote(model, JSON.stringify(payload).length));
+      throw new Error(tooLongNote(model, promptChars(toNativeMessages(payload.messages as any[]), payload.tools as unknown[] | undefined)));
     }
     if (!res.ok) {
       // Some local servers refuse stream+tools. Fall back once, non-streaming.

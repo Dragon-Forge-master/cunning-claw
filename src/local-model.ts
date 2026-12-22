@@ -21,6 +21,14 @@ const bare = (name: string) => name.trim().toLowerCase().replace(/:latest$/, "")
 const NOT_FOR_CHAT = /embed|bge-|minilm|rerank|whisper|clip/i;
 
 /**
+ * Ollama lists its cloud models beside the ones on the disc ("gpt-oss:120b-cloud"),
+ * newest first, so one tried this morning came top. They run on somebody
+ * else's computer: this brain is the one that says nothing leaves the machine,
+ * so it never picks one by itself. Naming one in the config is a choice.
+ */
+const RUNS_ELSEWHERE = /[:-]cloud$/i;
+
+/**
  * The model to ask for. The configured one wins whenever the machine has it
  * (or when the machine will not say what it has); otherwise the first chat
  * model in the runtime's own order.
@@ -29,16 +37,20 @@ export function pickLocalModel(wanted: string, installed: string[]): string {
   if (!installed.length) return wanted;
   const hit = installed.find((m) => bare(m) === bare(wanted));
   if (hit) return hit;
-  return installed.find((m) => !NOT_FOR_CHAT.test(m)) ?? wanted;
+  return installed.find((m) => !NOT_FOR_CHAT.test(m) && !RUNS_ELSEWHERE.test(m)) ?? wanted;
 }
 
 const cache = new Map<string, { at: number; models: string[] }>();
 const KEEP_MS = 30_000;
+/** "Nothing there" is believed only briefly: the operator is told to start it, and does. */
+const KEEP_EMPTY_MS = 2_000;
+const isFresh = (kept: { at: number; models: string[] } | undefined, now: number) =>
+  !!kept && now - kept.at < (kept.models.length ? KEEP_MS : KEEP_EMPTY_MS);
 
 /** What the runtime at `baseUrl` (…/v1) has installed; empty if it will not say. */
 export async function installedModels(baseUrl: string, fetchFn: FetchLike = fetch, now: () => number = Date.now): Promise<string[]> {
   const kept = cache.get(baseUrl);
-  if (kept && now() - kept.at < KEEP_MS) return kept.models;
+  if (kept && isFresh(kept, now())) return kept.models;
   let models: string[] = [];
   try {
     const res = await fetchFn(`${baseUrl.replace(/\/+$/, "")}/models`, { signal: AbortSignal.timeout(2500) });
@@ -66,7 +78,7 @@ const inFlight = new Set<string>();
  */
 export function knownLocalModel(baseUrl: string, wanted: string, fetchFn: FetchLike = fetch, now: () => number = Date.now): string {
   const kept = cache.get(baseUrl);
-  if ((!kept || now() - kept.at >= KEEP_MS) && !inFlight.has(baseUrl)) {
+  if (!isFresh(kept, now()) && !inFlight.has(baseUrl)) {
     inFlight.add(baseUrl);
     void installedModels(baseUrl, fetchFn, now).catch(() => []).finally(() => inFlight.delete(baseUrl));
   }

@@ -22,9 +22,18 @@ export async function runPs(script: string, timeout = 20000): Promise<string> {
   return stdout;
 }
 
-/** Single-quoted PowerShell strings escape a quote by doubling it. */
+/**
+ * Single-quoted PowerShell strings escape a quote by doubling it.
+ *
+ * PowerShell takes the curly single quotes (U+2018, 2019, 201A, 201B) as
+ * quotes as well, and any of them closes a string any other opened. Doubling
+ * only the straight one let the text end its own string: "It’s done" was a
+ * parse error, so he said nothing, and a sentence written for the purpose ran
+ * as a command when he read it aloud, with no card (found 22 Dec 2026). Every
+ * string handed to PowerShell comes through here.
+ */
 export function psQuote(value: string): string {
-  return `'${String(value).replace(/'/g, "''")}'`;
+  return `'${String(value).replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
 }
 
 // ---------------------------------------------------------------------------

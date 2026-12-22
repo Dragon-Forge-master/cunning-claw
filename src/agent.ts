@@ -1048,6 +1048,7 @@ export async function runTurn(
   // protections — denylist, approval gates, allowlist, redaction — hold on any
   // brain, so what is lost here is one behavioural layer, not the guard rail.
   const pinned = pinnedBrainId();
+  if (!guard.required) pinNoticeSaid = ""; // clean again: the next time it becomes true, it is news
   if (pinned && guard.required && !isTrustedBrain(spec)) {
     if (config.routing?.guardOverridesPin) {
       const guarded = enforceGuard(spec, guard);
@@ -1239,8 +1240,13 @@ export async function runTurn(
           autoNudges++;
           history.push({
             role: "user",
+            // With tools already used this turn the promise may be about work
+            // that is done, and "do it now" had him do it twice.
             content: `[Continuation check — automatic; ${config.persona.userName} did not type this] You said you were starting, ` +
-              `and then stopped without using a tool. Do the work now with your tools and report exactly what you wrote or changed. ` +
+              `and then stopped without using a tool. ` +
+              (shapes.length > 0
+                ? `You did use tools earlier in this turn: if they already did that work, do NOT do it again, just report the outcome in one line. If work is left, do it now with your tools and report exactly what you wrote or changed. `
+                : `Do the work now with your tools and report exactly what you wrote or changed. `) +
               `If you cannot do it, say so plainly and say why. Do not announce that you are starting again.`,
           });
           events.emit("text", { delta: "\n\n" });
@@ -1407,7 +1413,9 @@ export async function runTurn(
     // the operator as the fact it is, before they build on it.
     if (opts?.kind !== "heartbeat" && shapes.length === 0 && claimsDone(finalText)) {
       events.emit("notice", {
-        message: `A check, ${addressed()}: no tool was used in that reply. If it says something was just made, changed, saved or sent, it was not — ask me to do it, or to show you the file.`,
+        // Worded to be true whatever the reply meant: it may be speaking of an
+        // earlier turn's work, and "it was not sent" would have it sent twice.
+        message: `A check, ${addressed()}: no tool was used in that reply, so nothing was made, changed, saved or sent just now. If it means something done earlier, that still stands — ask me to show you before asking for it again.`,
       });
     }
     events.emit("turn_done", { text: finalText });

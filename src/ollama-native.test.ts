@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { completeOllama, contextFor, forgetOllamaForTests, isOllama, OllamaError, ollamaOrigin, toNativeMessages } from "./ollama-native.js";
+import { completeOllama, contextFor, forgetOllamaForTests, isOllama, OllamaError, ollamaOrigin, patientFetch, promptChars, toNativeMessages } from "./ollama-native.js";
 import { completeOpenAi } from "./openai-compat.js";
 import { forgetLocalModelsForTests } from "./local-model.js";
 
@@ -162,4 +162,58 @@ test("Ollama's refusal keeps its own words for the caller to read", async () => 
   } finally {
     srv.close();
   }
+});
+
+test("a screenshot is weighed as a picture, not as half a megabyte of text", async () => {
+  // Found 22 Dec 2026: one 600 KB PNG asked for 131,072 tokens of context, and
+  // since the size never shrinks, so did every message after it.
+  fresh();
+  const o = await standInOllama();
+  try {
+    const run = (messages: any[]) => completeOllama({ baseUrl: o.url, model: "gemma4:12b", messages, maxTokens: 1024, onText: () => {} }).catch(() => null);
+    const system = { role: "system", content: BIG_SYSTEM };
+    await run([system, { role: "user", content: "hi" }]);
+    await run([system, { role: "user", content: [{ type: "text", text: "look" }, { type: "image_url", image_url: { url: `data:image/png;base64,${"A".repeat(800_000)}` } }] }]);
+    await run([system, { role: "user", content: "hi" }]);
+    const asked = o.chats.map((c) => c.options.num_ctx);
+    // Room for a picture may take it up one stop, never to the 131,072 it asked for.
+    assert.ok(asked[1] <= 32_768, `asked for ${asked[1]}`);
+    assert.equal(asked[2], asked[1]);
+    assert.equal(o.chats[1].messages[1].images[0].length, 800_000, "the picture itself is still sent whole");
+    assert.ok(promptChars([{ role: "user", content: "", images: ["A".repeat(800_000)] }]) > 5000, "and it is not counted as nothing");
+  } finally { o.close(); }
+});
+
+test("an Ollama started a moment after the first try is spoken to natively on the next", async () => {
+  fresh();
+  let up = false, clock = 1000;
+  const f = (async () => { if (!up) throw new Error("ECONNREFUSED"); return new Response('{"version":"0.40.24"}'); }) as any;
+  assert.equal(await isOllama("http://127.0.0.1:4/v1", f, () => clock), false);
+  up = true; clock += 3000;
+  assert.equal(await isOllama("http://127.0.0.1:4/v1", f, () => clock), true);
+});
+
+test("the local request has no five-minute clock of its own, and STOP still ends it", async () => {
+  // Node's fetch gives up when no reply has begun after 300 s. Waiting that
+  // out in a test is no use, so this pins what is used, and that it stops.
+  const src = (await import("node:fs")).readFileSync(new URL("./ollama-native.ts", import.meta.url), "utf-8");
+  assert.match(src.slice(src.indexOf("export async function completeOllama")), /fetchFn: FetchLike = patientFetch/);
+  const server = http.createServer((req, res) => {
+    if (req.url === "/silent") return;
+    res.writeHead(200); res.write("one\n");
+    if (req.url === "/ok") res.end("two");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    assert.equal(await (await patientFetch(`${at}/ok`)).text(), "one\ntwo");
+    const before = new AbortController();
+    const silent = patientFetch(`${at}/silent`, { signal: before.signal });
+    setTimeout(() => before.abort(), 20);
+    await assert.rejects(silent);
+    const during = new AbortController();
+    const res = await patientFetch(`${at}/half`, { signal: during.signal });
+    setTimeout(() => during.abort(), 20);
+    await assert.rejects(res.text());
+  } finally { server.closeAllConnections(); server.close(); }
 });

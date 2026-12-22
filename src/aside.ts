@@ -22,9 +22,11 @@
  * every gate an ordinary turn has. "Stop" empties the queue; "stop and …" or
  * "instead …" abandons the job and takes the new instruction at once.
  *
- * A leaf: everything it touches is injected, so the tests need no brain, no
+ * Near enough a leaf (claims.ts is one): everything it touches is injected, so the tests need no brain, no
  * server and no clock.
  */
+
+import { straightQuotes } from "./claims.js";
 
 export interface Flight {
   busy: boolean;
@@ -140,16 +142,20 @@ export function asidePrompt(f: {
  * already failed. The prompt now forbids it; this is the lock behind the
  * prompt, because a model told not to guess still sometimes does.
  */
+const JOB = "(?:it|it's|that|that's|this|they|we|we're|I|I'm|all|everything|things|job|work|task|files?|pages?|downloads?|install(?:ation)?)";
 const CLAIMS_PROGRESS = new RegExp(
-  "according to plan|going (?:well|smoothly|fine|great|nicely)|on track|as (?:planned|expected)|" +
-  "(?:nearly|almost|just about) (?:done|finished|there|complete)|(?:finished|done|completed?|ready) (?:shortly|soon|in a (?:moment|minute))|\\bshortly\\b|" +
+  // Tied to the job, or standing alone as a sentence: an answer to "how do I
+  // make cheese sauce" may say "until nearly done", and a train may be on track.
+  `(?:^\\W*|\\b${JOB}\\b[^.!?]{0,40}\\b)(?:according to plan|going (?:well|smoothly|fine|great|nicely)|on track|(?:nearly|almost|just about) (?:done|finished|there|complete)|(?:finished|done|completed?|ready|be) (?:shortly|soon|in a (?:moment|minute)))\\b|` +
   "won'?t be (?:long|much longer)|" +
+  "\\b(?:files?|pages?|folders?|downloads?|emails?|job|work|task|everything|they|it) (?:has|have) (?:now |already |all |just )*been (?:swapped|deleted|removed|installed|downloaded|moved|sent|saved|completed|finished)\\b|" +
   "\\bI(?: have|'ve| am|'m)? (?:already |now |just |currently |successfully )*(?:done|finished|completed|swapped|deleted|removed|installed|downloaded|moved|sent|saved|running the|executing|swapping|deleting|installing|downloading)",
   "i",
 );
 
 export function claimsProgress(text: string): boolean {
-  return CLAIMS_PROGRESS.test(text);
+  // "I can't say it's nearly done" is the honest answer, not the claim.
+  return straightQuotes(text).split(/(?<=[.!?])\s+|\n+/).some((s) => CLAIMS_PROGRESS.test(s) && !/\b(?:can't|cannot|can not|couldn't|don't know|unable)\b/i.test(s));
 }
 
 /** What is actually known about the job, in our own words: the answer when the model's own cannot be trusted. */
@@ -170,6 +176,10 @@ export function createAsides(deps: AsideDeps) {
   /** What has been said beside the job in flight; cleared when a turn starts fresh. */
   let earlier: { question: string; answer: string }[] = [];
   let chain: Promise<void> = Promise.resolve();
+  /** Taken but not yet looked at: they wait behind the one being thought about. */
+  let unheard = 0;
+  /** Bumped by "stop", so a message taken before it can tell it has been dropped. */
+  let era = 0;
   let thinking: AbortController | null = null;
 
   function drain(): void {
@@ -251,7 +261,13 @@ export function createAsides(deps: AsideDeps) {
   return {
     /** A message that arrived while a turn was in flight. One at a time, in order. */
     take(message: string): Promise<void> {
-      chain = chain.then(() => answer(message)).catch(() => { /* an aside never breaks the line */ });
+      const mine = era;
+      unheard++;
+      chain = chain.then(() => {
+        if (mine !== era) return; // stopped while it waited its turn
+        unheard--;
+        return answer(message);
+      }).catch(() => { /* an aside never breaks the line */ });
       return chain;
     },
     queue,
@@ -259,8 +275,10 @@ export function createAsides(deps: AsideDeps) {
     drain,
     /** "Stop": nothing waiting survives it, and a half-thought answer is dropped. */
     clear(): number {
-      const n = waiting.length;
+      const n = waiting.length + unheard;
       waiting.length = 0;
+      unheard = 0;
+      era++;
       earlier = [];
       thinking?.abort();
       thinking = null;

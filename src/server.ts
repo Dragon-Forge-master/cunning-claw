@@ -538,6 +538,9 @@ app.post("/api/trusted", (req, res) => {
 
 app.post("/api/cancel", (_req, res) => {
   const { forMs } = turnInFlight();
+  // Before the turn is cancelled, because ending it runs whatever is waiting:
+  // the STOP button used to start the next queued job (found 22 Dec 2026).
+  const dropped = asides.clear();
   const stopped = cancelTurn("operator asked to stop");
   // STOP is the emergency brake: trusted mode goes off with it.
   if (trustedModeOn()) {
@@ -549,7 +552,8 @@ app.post("/api/cancel", (_req, res) => {
   const planEnded = workorder.cancel();
   if (clearJobGrant() || planEnded) broadcast("plan_ended", { reason: "stopped" });
   if (stopped) {
-    broadcast("notice", { message: `Abandoned the request after ${Math.round(forMs / 1000)}s.` });
+    const also = dropped ? ` ${dropped} waiting request${dropped === 1 ? "" : "s"} dropped too.` : "";
+    broadcast("notice", { message: `Abandoned the request after ${Math.round(forMs / 1000)}s.${also}` });
     // stopped: true is what silences the voice (voice.react) and browser TTS.
     broadcast("turn_done", { text: "", stopped: true });
   } else {

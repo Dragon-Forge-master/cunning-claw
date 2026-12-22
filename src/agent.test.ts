@@ -380,6 +380,7 @@ test("words against deeds: a promise to start is held to, and work claimed with 
 
     assert.equal(got.secondNotices.length, 1);
     assert.match(got.secondNotices[0], /no tool was used in that reply/);
+    assert.doesNotMatch(got.secondNotices[0], /it was not/, "it may be speaking of an earlier turn's work: told it was not sent, he would send it twice");
     assert.deepEqual(got.thirdNotices, [], "ordinary talk is left alone");
   } finally {
     server.close();

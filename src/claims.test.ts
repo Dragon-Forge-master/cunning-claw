@@ -9,6 +9,7 @@ test("a reply that ends on a promise to start now is recognised", () => {
     "Understood. I'll do that right away.",
     "I will get started on the invoices immediately.",
     "Right. Starting now.",
+    "Certainly, sir. I\u2019m beginning that now.",
   ]) assert.equal(promisesNow(promise), true, promise.slice(-60));
 });
 
@@ -19,6 +20,9 @@ test("a plan that ends by asking is waiting on the operator, rightly", () => {
     "Hello sir. How can I help?",
     "It is ten past four.",
     "I can start on that tomorrow morning.",
+    "Your ten minute egg timer is starting now.",
+    "The render is starting now.",
+    "I'll do that right away once you approve the card.",
   ]) assert.equal(promisesNow(fine), false, fine);
 });
 
@@ -30,6 +34,9 @@ test("work reported as done is recognised", () => {
     "The showcase site is now live in your HUD viewport.",
     "The file has been saved to your Desk.",
     "I've sent the email to Dave.",
+    "I\u2019ve created all four pages.",
+    "I created the four pages and saved them.",
+    "I've written the report to your Desk.",
   ]) assert.equal(claimsDone(claim), true, claim);
 });
 
@@ -41,5 +48,7 @@ test("talk that claims nothing is left alone", () => {
     "Cardiff is the capital of Wales.",
     "I haven't downloaded anything.",
     "Shall I save it to the Desk?",
+    "I've written this for you: the kettle sings, the kitchen glows.",
+    "Nothing has been sent.",
   ]) assert.equal(claimsDone(fine), false, fine);
 });

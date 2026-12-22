@@ -22,7 +22,29 @@
  * OpenAI-shaped brain, so nothing downstream knows which door was used.
  */
 
+import http from "node:http";
+import { Readable } from "node:stream";
+
 type FetchLike = (url: string, init?: any) => Promise<Response>;
+
+/**
+ * fetch for a model on this machine. Node's own gives up when no reply has
+ * begun after 300 seconds, and a PC with no graphics card can take longer than
+ * that to load a model and read the claw's instructions; the operator was then
+ * told to start a runtime that was already running, and working. This has no
+ * clock of its own: STOP and the turn's watchdog end it, through the signal.
+ */
+export const patientFetch: FetchLike = (url, init = {}) => {
+  if (!url.startsWith("http://")) return fetch(url, init);
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method: init.method ?? "GET", headers: init.headers, signal: init.signal }, (res) => {
+      // Response refuses a body with some statuses (204); a throw here would be nobody's.
+      try { resolve(new Response(Readable.toWeb(res) as ReadableStream, { status: res.statusCode ?? 502 })); } catch (err) { res.destroy(); reject(err); }
+    });
+    req.on("error", reject);
+    req.end(init.body);
+  });
+};
 
 /** Ollama's own slider stops; a context between them is rounded up to one. */
 export const CONTEXT_STOPS = [8192, 16384, 32768, 65536, 131072, 262144];
@@ -54,7 +76,10 @@ const asked = new Map<string, number>();
 export async function isOllama(baseUrl: string, fetchFn: FetchLike = fetch, now: () => number = Date.now): Promise<boolean> {
   const origin = ollamaOrigin(baseUrl);
   const kept = isOllamaCache.get(origin);
-  if (kept && now() - kept.at < 60_000) return kept.yes;
+  // A "no" is kept only a moment. It is also the answer of an Ollama not yet
+  // started, and a minute of it sent the retry through the OpenAI door, where
+  // the context cannot be set: the very failure this file exists to end.
+  if (kept && now() - kept.at < (kept.yes ? 60_000 : 2_000)) return kept.yes;
   let yes = false;
   try {
     const res = await fetchFn(`${origin}/api/version`, { signal: AbortSignal.timeout(2000) });
@@ -143,6 +168,20 @@ export function toNativeMessages(messages: any[]): NativeMessage[] {
   return out;
 }
 
+/** What a picture costs in characters of context: about 2,000 tokens, whatever its file size. */
+const PICTURE_CHARS = 6_600;
+
+/**
+ * How much there is to read. A picture is counted as a picture: its base64
+ * was once counted as text, so one screenshot asked for four times the memory
+ * and, because the size never shrinks, kept it until the claw was restarted.
+ */
+export function promptChars(messages: NativeMessage[], tools?: unknown[]): number {
+  let pictures = 0;
+  const words = messages.map(({ images, ...rest }) => { pictures += images?.length ?? 0; return rest; });
+  return JSON.stringify(words).length + pictures * PICTURE_CHARS + (tools ? JSON.stringify(tools).length : 0);
+}
+
 export interface NativeResult {
   text: string;
   calls: { id: string; name: string; arguments: string }[];
@@ -170,11 +209,11 @@ export async function completeOllama(
     onText: (delta: string) => void;
     signal?: AbortSignal;
   },
-  fetchFn: FetchLike = fetch,
+  fetchFn: FetchLike = patientFetch,
 ): Promise<NativeResult> {
   const origin = ollamaOrigin(opts.baseUrl);
   const messages = toNativeMessages(opts.messages);
-  const chars = JSON.stringify(messages).length + (opts.tools ? JSON.stringify(opts.tools).length : 0);
+  const chars = promptChars(messages, opts.tools);
   const key = `${origin}|${opts.model}`;
   const numCtx = contextFor(chars, opts.maxTokens, await modelMaxContext(origin, opts.model, fetchFn), asked.get(key) ?? 0);
   asked.set(key, numCtx);

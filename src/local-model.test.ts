@@ -45,3 +45,18 @@ test("the glass is told the model actually in use, without waiting, and catches 
   assert.equal(knownLocalModel(base, "llama3.2:latest", ollama), "gemma4:12b");
   assert.equal(calls, 1, "asked once, not once per place the name is shown");
 });
+
+test("a cloud model is never picked for the brain that says nothing leaves the machine", () => {
+  assert.equal(pickLocalModel("llama3.2:latest", ["gpt-oss:120b-cloud", "gemma4:12b"]), "gemma4:12b");
+  assert.equal(pickLocalModel("llama3.2:latest", ["qwen3:cloud"]), "llama3.2:latest");
+  assert.equal(pickLocalModel("gpt-oss:120b-cloud", ["gpt-oss:120b-cloud", "gemma4:12b"]), "gpt-oss:120b-cloud", "named in the config, it is the owner's choice");
+});
+
+test("a runtime started a moment later is found at once, not after half a minute", async () => {
+  forgetLocalModelsForTests();
+  let up = false, clock = 1000;
+  const f = (async () => { if (!up) throw new Error("ECONNREFUSED"); return new Response(JSON.stringify({ data: [{ id: "gemma4:12b" }] })); }) as any;
+  assert.deepEqual(await installedModels("http://127.0.0.1:3/v1", f, () => clock), []);
+  up = true; clock += 3000;
+  assert.deepEqual(await installedModels("http://127.0.0.1:3/v1", f, () => clock), ["gemma4:12b"]);
+});
