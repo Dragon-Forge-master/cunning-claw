@@ -21,7 +21,8 @@ import * as tax from "./tax.js";
 import { classifyBrowserAction, clearJobGrant, grantForJob, isMessengerWindow, isShellWindow, opensALauncher, needsApproval as browserNeedsApproval, publishVisibilityNote, taskGrantActive, trustedActive } from "./consequence.js";
 import { trustedPath } from "./trusted.js";
 import { isAgentDesktopTool, isSnapshotLike, judgeDesktopCall, rememberSnapshot, ringOn, whereIs } from "./agent-desktop.js";
-import { snapshot, record } from "./filewatch.js";
+import { makeDiff, snapshot, record } from "./filewatch.js";
+import { UndoStore } from "./undo.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
@@ -229,6 +230,18 @@ export const toolDefinitions: Anthropic.Tool[] = [
       additionalProperties: false,
     },
     strict: true,
+  },
+  {
+    name: "undo_change",
+    description:
+      "Put a file back as it was before you wrote, edited or copied over it. With no id, lists the changes that can " +
+      "be undone, newest first. With an id, asks the operator and restores that one; a file changed since is left " +
+      "alone. It covers your own file tools only, never what a shell command did.",
+    input_schema: {
+      type: "object",
+      properties: { id: { type: "string", description: "The change's id from the list" } },
+      additionalProperties: false,
+    },
   },
   {
     name: "grep",
@@ -2347,8 +2360,8 @@ async function readFileTool(input: { path: string; offset?: number; limit?: numb
  * safety failure — when every draft on the Desk raises a card, the card that
  * says "send £400" gets clicked on reflex. So: the claw's own ground (Desk,
  * workspace, ~/sites, tmp) is free; a brand-new, non-hidden file under home is
- * free (creation is near-consequence-free, and every write is shown on the
- * HUD as a diff; there is no undo yet); overwriting existing files elsewhere, and anything hidden or dotted,
+ * free (creation is near-consequence-free, and every write by these tools can be
+ * put back, src/undo.ts); overwriting existing files elsewhere, and anything hidden or dotted,
  * still asks. Sending, spending, deleting: untouched — those always ask.
  */
 /**
@@ -2536,6 +2549,39 @@ export function freeWriteZone(p: string, exists: boolean): boolean {
   return false;
 }
 
+/** The files as they were before the claw wrote them. The HUD's UNDO button (server.ts) uses the same one. */
+export const undoStore = new UndoStore(path.join(DATA_DIR, "undo"));
+
+/** What a change did, newest first, for the undo_change tool. Names and sizes; never contents. */
+function undoList(): string {
+  const kept = undoStore.list().slice(0, 15);
+  if (!kept.length) return "Nothing to undo: no file change is kept.";
+  return "Changes that can be undone, newest first:\n" + kept.map((e) =>
+    `- ${e.id}  ${e.at.slice(0, 16).replace("T", " ")} UTC  ${e.action}  ${collapseHome(e.path)}${e.before === null ? " (new file)" : ""}`).join("\n");
+}
+
+/**
+ * The claw's own way to undo. Always a card, wherever the file is and whatever
+ * grant is in force: putting old words back into a skill, an identity file or
+ * the schedule is a write to it, and the operator has the button on the HUD
+ * for the everyday case.
+ */
+async function undoTool(input: { id?: unknown }, ctx: ToolContext): Promise<string> {
+  const id = String(input?.id ?? "").trim();
+  if (!id) return undoList();
+  const entry = undoStore.list().find((e) => e.id === id);
+  if (!entry) return `No kept change has that id.\n${undoList()}`;
+  const before = undoStore.before(id);
+  const text = before === null ? "(there was no file before: undoing removes it)"
+    : before.includes(0) ? `(not text: ${before.length} bytes)`
+    : makeDiff(readIfAny(entry.path), before.toString("utf-8")).diff || "(no visible difference)";
+  const ok = await ctx.requestApproval(`Undo: put ${collapseHome(entry.path)} back as it was`, `${outsideContentWarning(ctx)}${text}`);
+  if (!ok) return "The user declined the undo.";
+  const out = undoStore.undo(id);
+  if (out.ok) ctx.emit("file_undone", { path: out.path, message: out.message, redo: out.redo });
+  return out.message;
+}
+
 async function writeFileTool(
   input: { path: string; content: string; append?: boolean },
   ctx: ToolContext,
@@ -2582,11 +2628,13 @@ async function writeFileTool(
     if (!ok) return "The user declined the file write.";
   }
   const before = snapshot(p);
+  const held = undoStore.hold(p);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   if (input.append) fs.appendFileSync(p, input.content);
   else fs.writeFileSync(p, input.content);
   const change = record(p, input.append ? "append" : "write", before);
-  if (change) ctx.emit("file_change", change);
+  const kept = undoStore.keep(held, input.append ? "append" : "write");
+  if (change) ctx.emit("file_change", { ...change, undoId: kept?.id });
   return `Wrote ${input.content.length} chars to ${p}.`;
 }
 
@@ -3000,6 +3048,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "read_file": return await readFileTool(input);
       case "read_document": return await readDocument(input);
       case "write_file": return await writeFileTool(input, ctx);
+      case "undo_change": return await undoTool(input, ctx);
       case "edit_file": {
         if (path.resolve(resolveWorkPath(String(input.path ?? ""))) === path.resolve(cunningclawMcpPath())) {
           return (
@@ -3054,6 +3103,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           if (!ok) return "The user declined the edit.";
         }
         const beforeEdit = snapshot(plan.path);
+        const heldEdit = undoStore.hold(plan.path);
         const editResult = commitEdit({
           path: String(input.path ?? ""),
           oldString: String(input.oldString ?? ""),
@@ -3061,7 +3111,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           replaceAll: Boolean(input.replaceAll),
         });
         const editChange = record(plan.path, "edit", beforeEdit);
-        if (editChange) ctx.emit("file_change", editChange);
+        const keptEdit = undoStore.keep(heldEdit, "edit");
+        if (editChange) ctx.emit("file_change", { ...editChange, undoId: keptEdit?.id });
         return editResult;
       }
       case "grep": return grepFiles({
@@ -3295,12 +3346,14 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           return `Could not check where ${remoteAbs} resolves on ${box.id}. Not copying.`;
         }
         const beforeCopy = direction === "pull" ? snapshot(localPath) : "";
+        const heldCopy = direction === "pull" ? undoStore.hold(localPath) : null;
         try {
           await execFileAsync("scp", remote.scpArgs(box, from, to), { timeout: 120000 });
           if (direction === "pull") {
             // Shown as a diff, like every other local write.
             const change = record(localPath, "write", beforeCopy);
-            if (change) ctx.emit("file_change", change);
+            const keptCopy = heldCopy ? undoStore.keep(heldCopy) : null;
+            if (change) ctx.emit("file_change", { ...change, undoId: keptCopy?.id });
           }
           return `Copied ${from} → ${to}`;
         } catch (err: any) {

@@ -1436,8 +1436,59 @@ function renderDiff(change) {
     pre.appendChild(span);
   }
   pane.innerHTML = "";
+  if (change.undoId || change.undone) pane.appendChild(undoBar(change));
   pane.appendChild(pre);
 }
+
+/** UNDO above the diff. What the server says stays on the bar, a refusal included. */
+function undoBar(change) {
+  const bar = document.createElement("div");
+  bar.className = "undo-bar";
+  const said = document.createElement("span");
+  said.textContent = change.undone || "";
+  if (change.undoId) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ctl undo-btn";
+    b.textContent = change.undone ? "REDO" : "UNDO";
+    b.title = change.undone ? "Put his version back" : "Put this file back as it was before this change";
+    b.onclick = async () => {
+      b.disabled = true;
+      said.textContent = "…";
+      try {
+        const res = await fetch("/api/undo", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: change.undoId }),
+        });
+        // On success the file_undone event redraws this bar.
+        if (!res.ok) { said.textContent = (await res.json()).error || "That did not work."; b.disabled = false; }
+      } catch {
+        said.textContent = "He could not be reached, so nothing was undone.";
+        b.disabled = false;
+      }
+    };
+    bar.append(b);
+  }
+  bar.append(said);
+  return bar;
+}
+
+es.addEventListener("file_undone", (e) => {
+  const { path, message, redo } = sseData(e);
+  const change = fileChanges.find((c) => c.path === path);
+  addChip(`↶ ${message}`);
+  if (!change) return;
+  // An undo of an undo is his version again, so the button goes back to UNDO.
+  change.undone = change.undone ? "" : message;
+  change.undoId = redo;
+  renderFileList();
+  if (selectedFile === path) renderDiff(change);
+});
+
+// A reload used to empty this view; the changes that can still be undone come back with it.
+fetch("/api/changes").then((r) => (r.ok ? r.json() : null)).then((s) => {
+  for (const c of s?.changes ?? []) if (!fileChanges.some((f) => f.path === c.path)) fileChanges.push(c);
+  renderFileList();
+}).catch(() => { /* the view fills as he works */ });
 
 es.addEventListener("file_change", (e) => {
   const change = sseData(e);

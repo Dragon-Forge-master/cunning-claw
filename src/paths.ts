@@ -122,6 +122,9 @@ const SENSITIVE_PREFIXES = [
   // brief. Redacted on the way in, and still not for read_file to hand out
   // unfenced — code_job_report is the fenced way to read them.
   path.join(DATA_DIR, "foreman", "jobs"),
+  // Copies of files as they were before the claw wrote them (undo.ts). Whatever
+  // was in them is in here, and only an undo has any business with it.
+  path.join(DATA_DIR, "undo"),
   path.join(ROOT, ".env"),
   // An installed claw keeps its keys in the per-user folder (src/home-root.ts).
   path.join(HOME_ROOT, ".env"),

@@ -209,6 +209,9 @@ export function ownSecrets(): string[] {
     // that could read it could open the HUD for itself and approve its own
     // cards, which is the whole of what the key is there to stop.
     path.join(DATA_DIR, "hud-key"),
+    // Files as they were before the claw wrote them (undo.ts): a boxed command
+    // that could write here could choose what an undo puts back.
+    path.join(DATA_DIR, "undo"),
     PROFILE_DIR,
   ];
 }

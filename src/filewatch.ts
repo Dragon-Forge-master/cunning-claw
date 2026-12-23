@@ -20,6 +20,8 @@ export interface FileChange {
   diff: string;
   added: number;
   removed: number;
+  /** Names the kept copy (src/undo.ts); absent when there is nothing to put back. */
+  undoId?: string;
 }
 
 const MAX_CHANGES = 40;

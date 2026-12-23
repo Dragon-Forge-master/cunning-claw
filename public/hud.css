@@ -325,6 +325,8 @@ main { display: flex; flex: 1; gap: 14px; min-height: 0; position: relative; }
 #files-diff .l-ctx { color: var(--cyan-dim); }
 #files-diff .l-hdr { color: var(--amber); }
 .files-empty { color: var(--cyan-dim); font-size: 11px; }
+.undo-bar { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; color: var(--amber); font-size: 11px; }
+.undo-bar .undo-btn:disabled { opacity: 0.5; cursor: default; }
 
 /* Capabilities drawer — Claude-style skill picker on the glass */
 #skills-overlay {

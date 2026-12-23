@@ -12,7 +12,8 @@ import { openAiEndpoint } from "./brain.js";
 import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
 import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
-import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions } from "./tools.js";
+import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions, undoStore } from "./tools.js";
+import { makeDiff } from "./filewatch.js";
 import { createApprovals } from "./approvals.js";
 import { createLearn } from "./learn.js";
 import { clearInjectionAlarm } from "./injection.js";
@@ -1117,6 +1118,34 @@ app.get("/api/status", async (_req, res) => {
       };
     })(),
   });
+});
+
+/**
+ * The change view, and its UNDO. The operator's own hand on their own files,
+ * so no card; src/undo.ts refuses anything that would lose later work.
+ */
+app.get("/api/changes", (_req, res) => {
+  const seen = new Set<string>();
+  const changes = [];
+  for (const e of undoStore.list()) {
+    if (seen.has(e.path)) continue; // the view has one row per file: its latest
+    seen.add(e.path);
+    if (seen.size > 40) break;
+    const before = undoStore.before(e.id);
+    let now: Buffer | null = null;
+    try { now = fs.readFileSync(e.path); } catch { /* gone: the diff says so */ }
+    const text = !before?.includes(0) && !now?.includes(0);
+    const d = text ? makeDiff(before?.toString("utf-8") ?? "", now?.toString("utf-8") ?? "") : { diff: "(not text)", added: 0, removed: 0 };
+    changes.push({ path: e.path, name: path.basename(e.path), action: e.before === null ? "write" : e.action, at: e.at, bytes: now?.length ?? 0, ...d, undoId: e.id });
+  }
+  res.json(redactDeep({ changes }));
+});
+
+app.post("/api/undo", (req, res) => {
+  const out = undoStore.undo(String(req.body?.id ?? ""));
+  if (!out.ok) return res.status(409).json({ error: out.message });
+  broadcast("file_undone", { path: out.path, message: out.message, redo: out.redo });
+  res.json({ ok: true, message: out.message });
 });
 
 /**
