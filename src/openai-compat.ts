@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { completeOllama, isOllama, OllamaError, promptChars, toNativeMessages } from "./ollama-native.js";
 import { resolveLocalModel } from "./local-model.js";
 import { config } from "./config.js";
-import { openAiEndpoint, isLocalEndpoint, type BrainSpec } from "./brain.js";
+import { capName, openAiEndpoint, isLocalEndpoint, type BrainSpec } from "./brain.js";
 import { toolDefinitions } from "./tools.js";
 import { toolDefinitions as mcpToolDefinitions, jsonSchemaForOpenAi } from "./mcp.js";
 
@@ -247,7 +247,8 @@ export async function completeOpenAi(opts: {
 
   let payload: Record<string, unknown> = {
     model,
-    max_tokens: opts.spec.maxTokens ?? config.maxTokens,
+    // OpenAI's own newer models refuse the old name for this; everyone else only knows the old name.
+    [capName(brain.baseUrl)]: opts.spec.maxTokens ?? config.maxTokens,
     // An aside (agent.quickAnswer) offers no tools at all, and several
     // servers reject an empty list outright, so the key is left off instead.
     ...(opts.tools && !opts.tools.length ? {} : { tools: openAiToolSchema(opts.mcpTools !== false, opts.tools) }),

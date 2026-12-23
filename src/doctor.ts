@@ -1,3 +1,4 @@
+import { nodeWarning } from "./retirements.js";
 import { actionRecord, checkLine } from "./actions.js";
 import fs from "node:fs";
 import { probePort, type Occupant } from "./port-clash.js";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { allowedDeskDevice, eyesSettings } from "./eyes.js";
-import { brainHasKey, brainKeyEnv, catalog, envLooksSet, isLocalEndpoint, openAiEndpoint } from "./brain.js";
+import { brainNotices, brainHasKey, brainKeyEnv, catalog, envLooksSet, isLocalEndpoint, openAiEndpoint } from "./brain.js";
 import { homeDoctorRows } from "./home-events.js";
 import { visionBrain } from "./home-vision.js";
 import { hasBin, host, missing } from "./platform.js";
@@ -265,7 +266,8 @@ export async function runDoctor(): Promise<DoctorCheck[]> {
 
   const major = nodeMajor();
   if (major >= 22) {
-    out.push(row("node", "ok", true, `Node.js ${process.versions.node}`));
+    const ageing = nodeWarning(major, new Date());
+    out.push(row("node", ageing ? "warn" : "ok", true, ageing ?? `Node.js ${process.versions.node}`));
   } else {
     out.push(row(
       "node",
@@ -531,6 +533,7 @@ export async function runDoctor(): Promise<DoctorCheck[]> {
     try { raw = fs.readFileSync(historyFile, "utf-8"); } catch { raw = ""; }
   }
   out.push(checkHistoryJson(raw, "data/history.json"));
+  for (const n of brainNotices()) out.push(row("brain-retiring", "warn", false, n));
   const record = actionRecord.verify();
   out.push(row("record", record.ok ? "ok" : "warn", false, `The record of what he did: ${checkLine(record)}`));
 

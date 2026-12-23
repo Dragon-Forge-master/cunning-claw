@@ -1086,7 +1086,8 @@ export function infoPlist(version) {
     CFBundleIconFile: "cunningclaw",
     CFBundleInfoDictionaryVersion: "6.0",
     // Node 22's own floor.
-    LSMinimumSystemVersion: "11.0",
+    // What the Node inside asks for (LC_BUILD_VERSION of 24.24.0 for darwin).
+    LSMinimumSystemVersion: "13.5",
     LSApplicationCategoryType: "public.app-category.productivity",
   };
   return [

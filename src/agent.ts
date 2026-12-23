@@ -18,7 +18,7 @@ import * as coherence from "./coherence.js";
 import { toolDefinitions as mcpToolDefinitions, listMcpStates, listMcpTools } from "./mcp.js";
 import * as diet from "./tool-diet.js";
 import { skillIndex, workspaceSnapshot } from "./workspace.js";
-import { shownModel, pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted, isImageRejected, isGoogleAllowanceSpent, brainKeyEnv, describeBrain, missingKeyHint, brainHasKey, catalog, recordUsage, type BrainSpec } from "./brain.js";
+import { movedNotice, shownModel, pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted, isImageRejected, isGoogleAllowanceSpent, brainKeyEnv, describeBrain, missingKeyHint, brainHasKey, catalog, recordUsage, type BrainSpec } from "./brain.js";
 import { completeOpenAi } from "./openai-compat.js";
 import { anthropicClient, thinkingFor } from "./claude-call.js";
 import { claimsDone, promisesNow } from "./claims.js";
@@ -892,6 +892,11 @@ async function callBrain(
     throw new Error(`Missing key for brain ${spec.id}. ${missingKeyHint()}`);
   }
   const lean = kind === "heartbeat";
+  // Once per process, on the glass: an installed claw has no console to read.
+  if (spec.movedFrom && !lean && !brainNotesSaid.has(movedNotice(spec))) {
+    brainNotesSaid.add(movedNotice(spec));
+    _events.emit("notice", { message: movedNotice(spec) });
+  }
 
   if (spec.provider === "openai") {
     const tools = toolsForCall(!lean);

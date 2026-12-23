@@ -262,13 +262,13 @@
         "id": "nano",
         "label": "Nano",
         "provider": "openai",
-        "model": "openai/gpt-4.1-nano",
+        "model": "openai/gpt-6-luna",
         "baseUrl": "https://openrouter.ai/api/v1",
         "apiKeyEnv": "OPENROUTER_API_KEY",
         "thinking": false,
         "price": {
           "in": 0.1,
-          "out": 0.4
+          "out": 0.5
         },
         "note": "OpenAI's cheapest — a second opinion"
       },
@@ -330,12 +330,12 @@
         "id": "openai-direct",
         "label": "OpenAI direct",
         "provider": "openai",
-        "model": "gpt-4.1-mini",
+        "model": "gpt-6-luna",
         "baseUrl": "https://api.openai.com/v1",
         "apiKeyEnv": "OPENAI_API_KEY",
         "price": {
-          "in": 0.4,
-          "out": 1.6
+          "in": 0.1,
+          "out": 0.5
         },
         "note": "an OpenAI key used directly — no broker in between"
       },
@@ -426,6 +426,10 @@
       "claude-haiku-4-5": {
         "inputPerMillion": 1,
         "outputPerMillion": 5
+      },
+      "gpt-6-luna": {
+        "inputPerMillion": 0.1,
+        "outputPerMillion": 0.5
       },
       "gpt-4o-mini": {
         "inputPerMillion": 0.15,

@@ -1,6 +1,6 @@
 import { thinkingFor } from "./claude-call.js";
 import { config } from "./config.js";
-import { brainKeyEnv, defaultBrainId, getBrain, isLocalEndpoint, openAiEndpoint, type BrainSpec } from "./brain.js";
+import { brainKeyEnv, capName, defaultBrainId, getBrain, isLocalEndpoint, openAiEndpoint, type BrainSpec } from "./brain.js";
 
 /**
  * The visitor caption: one generic line about a doorbell still, and only when
@@ -86,7 +86,7 @@ export function visionRequest(
         headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), "Content-Type": "application/json" },
         body: JSON.stringify({
           model: ep.model,
-          max_tokens: ask.maxTokens,
+          [capName(ep.baseUrl)]: ask.maxTokens,
           messages: [
             { role: "system", content: ask.system },
             {

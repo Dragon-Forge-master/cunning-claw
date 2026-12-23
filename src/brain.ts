@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { knownLocalModel } from "./local-model.js";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { daysTo, isOver, NOTICE_DAYS, retirementOf } from "./retirements.js";
 import { config, DATA_DIR } from "./config.js";
 
 export type BrainProvider = "anthropic" | "openai";
@@ -21,6 +22,8 @@ export type BrainSpec = {
   thinking?: boolean;
   baseUrl?: string;
   apiKeyEnv?: string;
+  /** The model the config names, when its maker has shut it down and `model` is what follows it (retirements.ts). */
+  movedFrom?: string;
 };
 
 export type BrainKind = "user" | "heartbeat";
@@ -54,7 +57,7 @@ function normalize(raw: any, fallbackId: string): BrainSpec {
     id,
     label: String(raw?.label ?? id),
     provider,
-    model: String(raw?.model ?? (provider === "openai" ? "gpt-4o-mini" : config.model)),
+    model: String(raw?.model ?? (provider === "openai" ? "gpt-6-luna" : config.model)),
     effort: raw?.effort,
     maxTokens: typeof raw?.maxTokens === "number" ? raw.maxTokens : undefined,
     thinking: raw?.thinking,
@@ -65,6 +68,34 @@ function normalize(raw: any, fallbackId: string): BrainSpec {
   };
 }
 
+/** What the reply limit is called: OpenAI's own endpoint has replaced max_tokens, and nobody else has followed. */
+export function capName(baseUrl: string): "max_tokens" | "max_completion_tokens" {
+  return /^https:\/\/api\.openai\.com\//.test(`${baseUrl}/`) ? "max_completion_tokens" : "max_tokens";
+}
+
+/** From the day a model is shut down, its replacement in its place. The config file is the owner's and is not touched. */
+export function handOver(spec: BrainSpec, now: Date = new Date()): BrainSpec {
+  if (spec.provider !== "openai") return spec;
+  const r = retirementOf(spec.model, spec.baseUrl);
+  if (!r || !isOver(r, now)) return spec;
+  return { ...spec, model: r.next, price: r.price, movedFrom: spec.model };
+}
+
+/** What the owner should know about their models' futures: at boot, in the doctor and, for a move, once on the HUD. */
+export function brainNotices(brains: BrainSpec[] = catalog(), now: Date = new Date()): string[] {
+  return brains.flatMap((b) => {
+    if (b.movedFrom) return [movedNotice(b)];
+    const r = b.provider === "openai" ? retirementOf(b.model, b.baseUrl) : null;
+    return r && daysTo(r.on, now) <= NOTICE_DAYS
+      ? [`The ${b.label} brain's model, ${b.model}, will be shut down on ${r.on}. I will move to ${r.next} that day; nothing needs doing.`]
+      : [];
+  });
+}
+
+export function movedNotice(b: BrainSpec): string {
+  return `The ${b.label} brain's model, ${b.movedFrom}, has been shut down by its maker, so I am using ${b.model} instead. To choose another, change that brain in claw.config.json.`;
+}
+
 /** Catalog from config, or a single brain synthesised from the legacy keys. */
 export function catalog(): BrainSpec[] {
   const listed = config.brains?.catalog;
@@ -72,7 +103,7 @@ export function catalog(): BrainSpec[] {
     const seen = new Set<string>();
     const out: BrainSpec[] = [];
     for (const row of listed) {
-      const spec = normalize(row, "brain");
+      const spec = handOver(normalize(row, "brain"));
       if (seen.has(spec.id)) continue;
       seen.add(spec.id);
       out.push(spec);
@@ -80,17 +111,17 @@ export function catalog(): BrainSpec[] {
     if (out.length) return out;
   }
   const provider: BrainProvider = config.brain?.provider === "openai" ? "openai" : "anthropic";
-  return [normalize({
+  return [handOver(normalize({
     id: "core",
     label: "Core",
     provider,
-    model: provider === "openai" ? (config.brain?.openai?.model ?? "gpt-4o-mini") : config.model,
+    model: provider === "openai" ? (config.brain?.openai?.model ?? "gpt-6-luna") : config.model,
     effort: config.effort,
     maxTokens: config.maxTokens,
     thinking: provider === "anthropic",
     baseUrl: config.brain?.openai?.baseUrl,
     apiKeyEnv: config.brain?.openai?.apiKeyEnv,
-  }, "core")];
+  }, "core"))];
 }
 
 export function getBrain(id: string): BrainSpec | undefined {
@@ -378,6 +409,7 @@ export function bootBrainLines(): string[] {
   // default and the routing: say so where the operator looks at boot. From
   // 9 to 25 Sept the live claw booted pinned to the cheapest brain while the
   // banner named another, and nothing anywhere said a pin was in force.
+  for (const n of brainNotices()) lines.push(`  ⚠ ${n}`);
   if (pin) lines.unshift(`  Brain PIN in force: every turn uses ${pin} until /brain auto (or AUTO in the HUD picker)`);
   return lines;
 }
