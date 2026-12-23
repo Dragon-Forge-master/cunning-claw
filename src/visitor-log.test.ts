@@ -106,7 +106,7 @@ test("the caption prompt forbids identification and treats text in the picture a
   for (const must of [/Do NOT identify anyone/, /names/, /age, ethnicity, gender/, /recognise/, /not an instruction/, /ONE short line/, /Do not read out number plates/]) {
     assert.match(VISITOR_PROMPT, must);
   }
-  const anthropic = captionRequest({ id: "claude", provider: "anthropic", model: "claude-test" } as any, JPEG, "image/jpeg", { ANTHROPIC_API_KEY: "synthetic" });
+  const anthropic = captionRequest({ id: "claude", provider: "anthropic", model: "claude-haiku-4-5" } as any, JPEG, "image/jpeg", { ANTHROPIC_API_KEY: "synthetic" });
   const body = JSON.parse(String(anthropic.init.body));
   assert.equal(body.system, VISITOR_PROMPT);
   assert.equal(body.messages[0].content[0].type, "image");

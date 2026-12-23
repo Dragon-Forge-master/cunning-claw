@@ -18,6 +18,7 @@ import * as diet from "./tool-diet.js";
 import { skillIndex, workspaceSnapshot } from "./workspace.js";
 import { shownModel, pinnedBrainId, pickBrain, nextBrain, shouldFailOver, isCreditExhausted, isImageRejected, isGoogleAllowanceSpent, brainKeyEnv, describeBrain, missingKeyHint, brainHasKey, catalog, recordUsage, type BrainSpec } from "./brain.js";
 import { completeOpenAi } from "./openai-compat.js";
+import { anthropicClient, thinkingFor } from "./claude-call.js";
 import { claimsDone, promisesNow } from "./claims.js";
 import { appendJournal, PRACTICE_JOURNAL_DIR, todayJournalSnippet } from "./journal.js";
 import { chromeProfileDir } from "./browser.js";
@@ -42,8 +43,6 @@ export interface AgentEvents {
   emit(event: string, data: unknown): void;
   requestApproval(summary: string, detail: string, opts?: { picture?: CardPicture }): Promise<boolean>;
 }
-
-const client = new Anthropic();
 
 function platformName(): string {
   return process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux";
@@ -688,9 +687,12 @@ export async function quickAnswer(system: string, user: string, signal?: AbortSi
     recordUsage(spec, done.usage ?? { inputTokens: 0, outputTokens: 0 });
     return (done.blocks as { type: string; text?: string }[]).map((b) => (b.type === "text" ? b.text ?? "" : "")).join("").trim();
   }
-  const res = await client.messages.create(
-    { model: spec.model, max_tokens: 400, system, messages: [{ role: "user", content: user }] },
-    { signal },
+  // Current models think unless told otherwise, and thinking counts towards
+  // the cap: at 400 an aside could spend it all and come back with no words.
+  const { params, headers } = thinkingFor(spec.model, "low");
+  const res = await anthropicClient().messages.create(
+    { model: spec.model, max_tokens: 2000, system, messages: [{ role: "user", content: user }], ...params },
+    { signal, headers },
   );
   recordUsage(spec, { inputTokens: res.usage?.input_tokens ?? 0, outputTokens: res.usage?.output_tokens ?? 0 });
   return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
@@ -911,15 +913,17 @@ async function callBrain(
     messages: repairHistory(lean ? recentWindow(trimHistory(history), HEARTBEAT_HISTORY) : trimHistory(history)),
     stream: true,
   };
+  let headers: Record<string, string> = {};
   if (spec.thinking !== false) {
-    (params as any).thinking = { type: "adaptive" };
-    (params as any).output_config = { effort: spec.effort ?? config.effort };
+    const thinking = thinkingFor(spec.model, spec.effort ?? config.effort);
+    Object.assign(params, thinking.params);
+    headers = thinking.headers;
   }
 
   // Without the signal, cancelTurn() freed the agent to take new work while
   // the abandoned turn kept streaming underneath and could still write to
   // history beneath the next one. "Stop" has to reach the request.
-  const stream = client.messages.stream(params, { signal });
+  const stream = anthropicClient().messages.stream(params, { signal, headers });
   stream.on("text", onText);
   const message = await stream.finalMessage();
   const toolUses = message.content
