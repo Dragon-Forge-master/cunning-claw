@@ -2347,8 +2347,8 @@ async function readFileTool(input: { path: string; offset?: number; limit?: numb
  * safety failure — when every draft on the Desk raises a card, the card that
  * says "send £400" gets clicked on reflex. So: the claw's own ground (Desk,
  * workspace, ~/sites, tmp) is free; a brand-new, non-hidden file under home is
- * free (creation is near-consequence-free and every write is snapshotted for
- * undo); overwriting existing files elsewhere, and anything hidden or dotted,
+ * free (creation is near-consequence-free, and every write is shown on the
+ * HUD as a diff; there is no undo yet); overwriting existing files elsewhere, and anything hidden or dotted,
  * still asks. Sending, spending, deleting: untouched — those always ask.
  */
 /**
@@ -3015,8 +3015,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         });
         if (!plan.ok) return plan.error;
         // Same freedom as writes: the claw's own ground edits freely, and
-        // "Allow for this task" covers a whole session of surgery. The undo
-        // snapshot below runs regardless — freedom is not amnesia.
+        // "Allow for this task" covers a whole session of surgery. The diff
+        // below is recorded regardless — freedom is not amnesia.
         const armedByEdit = newlyArmedOrders(plan.path, previewEditResult(plan.path, {
           oldString: String(input.oldString ?? ""),
           newString: String(input.newString ?? ""),
@@ -3298,7 +3298,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         try {
           await execFileAsync("scp", remote.scpArgs(box, from, to), { timeout: 120000 });
           if (direction === "pull") {
-            // Same undo net every other local write gets.
+            // Shown as a diff, like every other local write.
             const change = record(localPath, "write", beforeCopy);
             if (change) ctx.emit("file_change", change);
           }

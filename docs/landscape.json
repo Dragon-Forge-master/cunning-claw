@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-24",
+  "updated": "2026-12-23",
   "note": "Curated field map, not an exhaustive crawl of every GitHub toy named Cunning Claw. Stars drift; the architecture notes do not.",
   "systems": [
     {
@@ -7,7 +7,7 @@
       "name": "OpenClaw",
       "url": "https://github.com/openclaw/openclaw",
       "class": "always-on messaging daemon",
-      "take": "Workspace files (SOUL.md, HEARTBEAT.md, USER.md), skills folders, heartbeat that stays quiet when idle, one messenger (Telegram), named brains with a cheap heartbeat model and fallbacks — not a sub-agent org chart. Since launch it has grown into the giant of the field: dozens of chat channels, native phone apps and a large community marketplace of add-ons. Reach is its strength. By its first birthday (24 Nov 2026) it reported 395K GitHub stars, a foundation, an enterprise edition (29 Sept) and a release every day or two.",
+      "take": "Workspace files (SOUL.md, HEARTBEAT.md, USER.md), skills folders, heartbeat that stays quiet when idle, one messenger (Telegram), named brains with a cheap heartbeat model and fallbacks — not a sub-agent org chart. Since launch it has grown into the giant of the field: dozens of chat channels, native phone apps and a large community marketplace of add-ons. Reach is its strength. By its first birthday (24 Nov 2026) it reported 395K GitHub stars, a foundation, an enterprise edition (29 Sept) and a release every day or two. By 23 Dec 2026: 397K stars; side chats, live camera in voice conversations, chats run on paired devices or cloud workers, and batched clicks. Its README still says tools run on the host unless sandboxing is configured.",
       "refuse": "Curl-pipe installers, unauthenticated internet exposure, kitchen-sink plugin sprawl, defaulting every thought to Opus. Chasing its reach channel by channel: win on trust instead — watched on the glass, cards before consequences, honest about what was done. Its defaults still run commands without asking and leave the sandbox off; safety is a hardening guide the owner has to follow. That gap is still our ground."
     },
     {
@@ -15,8 +15,8 @@
       "name": "Hermes Agent",
       "url": "https://github.com/NousResearch/hermes-agent",
       "class": "self-improving agent runtime",
-      "take": "agentskills.io SKILL.md, skills born from experience, MEMORY.md/USER.md, provider-agnostic brain, scheduled automations. Its real edge is skills that get better with use. Taken 29 Sept as skill lessons: one approved, dated line per lesson beside the skill, per machine, never rewriting the SKILL.md itself. By November it had grown into a product too: Hermes Desktop in the Microsoft Store, Microsoft Teams, an Azure enterprise edition, a hosted cloud agent on its paid plans, and a guided first-run chat on a free model (v0.22, Oct).",
-      "refuse": "Becoming a framework you assemble instead of an assistant you live with. No HUD, no machine-control soul. Rewriting instructions silently after every task: a skill is read back as orders, so each change passes an approval card."
+      "take": "agentskills.io SKILL.md, skills born from experience, MEMORY.md/USER.md, provider-agnostic brain, scheduled automations. Its real edge is skills that get better with use. Taken 29 Sept as skill lessons: one approved, dated line per lesson beside the skill, per machine, never rewriting the SKILL.md itself. By November it had grown into a product too: Hermes Desktop in the Microsoft Store, Microsoft Teams, an Azure enterprise edition, a hosted cloud agent on its paid plans, and a guided first-run chat on a free model (v0.22, Oct). By v1.0.8 (Dec 2026): 276K stars, phone apps, approval cards that show the real recipient and what the sandbox can reach, strictest-wins tool rules and a command to test them. Its approvals are now close to ours; the gap there has narrowed.",
+      "refuse": "Becoming a framework you assemble instead of an assistant you live with. Rewriting instructions silently after every task: a skill is read back as orders, so each change passes an approval card."
     },
     {
       "id": "open-interpreter",
@@ -94,7 +94,7 @@
       "id": "leon",
       "name": "Leon",
       "url": "https://github.com/leon-ai/leon",
-      "class": "privacy-first personal assistant (2.0 developer preview)",
+      "class": "privacy-first personal assistant (2.0, desktop app in pre-alpha)",
       "take": "Tools, context and memory with a privacy-first stance, the same instinct as the loopback-only HUD.",
       "refuse": "Years of rewrites: ship the loop that works on one machine and let it earn its features."
     },
@@ -127,8 +127,72 @@
       "name": "QwenPaw (AgentScope)",
       "url": "https://github.com/agentscope-ai/QwenPaw",
       "class": "personal assistant, local or cloud, many chat apps",
-      "take": "Easy install on your own machine or a server, several chat apps, extensible; v2.3.0 on 11 Nov 2026. Shows the Qwen ecosystem now ships its own OpenClaw-shaped assistant.",
-      "refuse": "Chat-app reach as the product. Same answer as OpenClaw: win on trust."
+      "take": "Easy install on your own machine or a server, several chat apps, extensible; v2.3.0 on 11 Nov 2026. Shows the Qwen ecosystem now ships its own OpenClaw-shaped assistant. By v2.3.1 (14 Dec 2026): 38.7K stars, an OS sandbox on all three platforms, a rule engine over tool calls and a scanner that checks a skill before it is armed. The scanner is worth taking.",
+      "refuse": "Chat-app reach as the product, and an approval level called OFF."
+    },
+    {
+      "id": "zeroclaw",
+      "name": "ZeroClaw",
+      "url": "https://github.com/zeroclaw-labs/zeroclaw",
+      "class": "single-binary agent runtime (Rust)",
+      "take": "33.9K stars. Supervised by default, OS sandboxes, a cryptographic receipt for every action, and procedures started by webhooks, MQTT, cron or hardware, with approval gates and resumable runs.",
+      "refuse": "A YOLO mode that skips the gates. Thirty channels."
+    },
+    {
+      "id": "ironclaw",
+      "name": "IronClaw (NEAR AI)",
+      "url": "https://github.com/nearai/ironclaw",
+      "class": "security-first agent (Rust)",
+      "take": "12.7K stars. Untrusted tools run in WebAssembly with named permissions; secrets are added at the host boundary so a tool never holds one; requests and replies are scanned for leaks.",
+      "refuse": "Rebuilding ourselves around WebAssembly. Take the principle: a tool should not hold a key."
+    },
+    {
+      "id": "nanoclaw",
+      "name": "NanoClaw",
+      "url": "https://github.com/nanocoai/nanoclaw",
+      "class": "container-isolated agents on the Claude Agent SDK",
+      "take": "31.3K stars. Each agent in its own container seeing only mounted folders; keys live in a gateway that adds them to outgoing requests.",
+      "refuse": "Needing Docker to say good morning. Isolation limits the damage; its page describes no approval for each consequence."
+    },
+    {
+      "id": "moltis",
+      "name": "Moltis",
+      "url": "https://github.com/moltis-org/moltis",
+      "class": "self-hosted agent server (Rust)",
+      "take": "3.0K stars. Automatic checkpoints before it changes skills or memory, with restore; a built-in CalDAV calendar; branching sessions; passkeys. Small, careful and the closest to our instincts.",
+      "refuse": "Every command in a container: our work is on the owner's own machine."
+    },
+    {
+      "id": "openhuman",
+      "name": "OpenHuman",
+      "url": "https://github.com/tinyhumansai/openhuman",
+      "class": "local-first desktop assistant (early beta)",
+      "take": "43.3K stars. A live voice you can interrupt mid-sentence, search included, events from connected apps that start work, and run journals with the cost of each call.",
+      "refuse": "119 app logins through one broker: that broker then holds the owner's accounts."
+    },
+    {
+      "id": "agent-zero",
+      "name": "Agent Zero",
+      "url": "https://github.com/agent0ai/agent-zero",
+      "class": "agent with its own Linux workspace",
+      "take": "20.2K stars. Time Travel: snapshots of the workspace to compare and roll back. Projects that keep their own memory, instructions and secrets.",
+      "refuse": "A machine inside the machine. Ours works on the owner's own files, which makes undo matter more, not less."
+    },
+    {
+      "id": "openjarvis",
+      "name": "OpenJarvis (Stanford)",
+      "url": "https://github.com/open-jarvis/OpenJarvis",
+      "class": "on-device research framework",
+      "take": "23.6K stars. A morning digest of email, calendar and news, read aloud; energy and cost measured alongside accuracy.",
+      "refuse": "Research scaffolding as a product."
+    },
+    {
+      "id": "screenpipe",
+      "name": "screenpipe",
+      "url": "https://github.com/screenpipe/screenpipe",
+      "class": "screen and audio memory (source-available)",
+      "take": "22.8K stars. Records the screen and sound locally and makes them searchable; permissions per automation enforced in code. Commercial use needs a paid licence.",
+      "refuse": "Recording everything, always. Ours looks when asked."
     },
     {
       "id": "big-desktop-agents",
