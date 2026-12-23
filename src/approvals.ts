@@ -59,6 +59,8 @@ export interface ApprovalDeps {
   timeoutMs(): number;
   /** "Allow for this task" on a real card. Never called for a practice card. */
   grantForTask(): void;
+  /** How each real card ended, for the record (actions.ts). Never called for a practice card. */
+  onSettled?: (summary: string, approved: boolean, by: SettledBy) => void;
   now?: () => number;
   /** For the spoken code; crypto.randomInt by default, a test passes its own. */
   randomInt?: (max: number) => number;
@@ -238,6 +240,7 @@ export function createApprovals(deps: ApprovalDeps) {
         deps.broadcast("approval_resolved", { id, approved, timedOut: by === "timeout" });
         for (const p of deps.phones) p.settled(id, approved);
         deps.alert.settled(id);
+        deps.onSettled?.(s, approved, by);
         resolve(approved);
       };
       timer = setTimer(() => finish(false, "timeout"), deps.timeoutMs());

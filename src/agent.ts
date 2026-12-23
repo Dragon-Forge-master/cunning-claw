@@ -11,6 +11,8 @@ import { containsSecret, redactDeep, isCleanBase64, isSecretReply } from "./reda
 import { clearTaskGrant, trustedActive } from "./consequence.js";
 import { screenOutput, raiseInjectionAlarm, clearInjectionAlarm, cardAfterInjection } from "./injection.js";
 import { recentWindow } from "./history-view.js";
+import { pastConversations, setAside, takeBack, type PastConversation } from "./conversations.js";
+import { actionRecord, describeCall, outcomeOf } from "./actions.js";
 import { stampUserMessage } from "./when.js";
 import * as coherence from "./coherence.js";
 import { toolDefinitions as mcpToolDefinitions, listMcpStates, listMcpTools } from "./mcp.js";
@@ -782,6 +784,25 @@ export function onOperatorTurn(fn: (() => void) | null): void {
   operatorTurnHook = fn;
 }
 
+const ARCHIVE_DIR = path.join(DATA_DIR, "history-archive");
+
+export function listPastConversations(): PastConversation[] {
+  return pastConversations(ARCHIVE_DIR, CONTEXT_END);
+}
+
+/** Bring one back as the conversation in hand. Not while a turn is running: it would write its ending into the wrong one. */
+export function openPastConversation(id: string): boolean {
+  if (busy || practiceStash) return false;
+  const past = takeBack(ARCHIVE_DIR, id);
+  if (!past) return false;
+  resetHistory();
+  history = past.messages;
+  saveHistory(history);
+  setCarriedTaint(past.tainted);
+  past.done();
+  return true;
+}
+
 export function resetHistory(): void {
   // Archive before wiping — always. Learned the hard way: a film-rig script
   // reset the conversation while the operator was mid-session with the claw,
@@ -789,12 +810,7 @@ export function resetHistory(): void {
   // working state deserved a copy too. A reset should never be able to
   // destroy; data/history-archive/ holds every cleared conversation.
   try {
-    if (history.length > 0) {
-      const dir = path.join(DATA_DIR, "history-archive");
-      fs.mkdirSync(dir, { recursive: true });
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      fs.writeFileSync(path.join(dir, `reset-${stamp}.json`), JSON.stringify(history, null, 2));
-    }
+    setAside(ARCHIVE_DIR, history, conversationTainted());
   } catch { /* an archive failure must never block the reset itself */ }
   history = [];
   saveHistory(history);
@@ -1342,8 +1358,11 @@ export async function runTurn(
           // Every fence passes here on its way to the model, so the injection
           // scanner reads them here: invisible characters out, a warning in
           // front of anything that talks to the model, and the turn alarmed.
+          const answered = await executeTool(tu.name, tu.input, ctx);
+          // Written by the loop, not by him. Practice is not something he did.
+          if (!practice) actionRecord.append({ kind: "tool", name: tu.name, what: describeCall(tu.input), outcome: outcomeOf(typeof answered === "string" ? answered : "") });
           const screened = screenOutput(
-            await executeTool(tu.name, tu.input, ctx),
+            answered,
             { unfenced: isUntrustedToolCall(tu.name, tu.input) },
           );
           const result = screened.output;

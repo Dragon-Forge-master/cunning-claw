@@ -95,6 +95,7 @@
     <div class="panel wide"><h2>THE FORGE — YOUR REPOSITORIES</h2><div id="repos"></div></div>
     <div class="panel"><h2>THIS PROJECT</h2><div id="commits"></div></div>
     <div class="panel"><h2>WHAT HE DID</h2><div id="journal"></div></div>
+    <div class="panel wide"><h2>THE RECORD</h2><div id="record"></div></div>
   </div>
 </div>
 
@@ -195,8 +196,13 @@ async function draw() {
       ? j.map(d => `<div class="jday">${esc(d.day)}</div>` +
           d.lines.map(l => `<div class="jline">${esc(l.slice(0, 150))}</div>`).join("")).join("")
       : `<div class="muted">nothing recorded yet — he writes here as he works</div>`;
+
+    const rec = b.record || { ok: true, says: "", lines: [] };
+    $("record").innerHTML = `<div class="${rec.ok ? "muted" : "err"}">${rec.ok ? "✓" : "⚠"} ${esc(rec.says)}</div>` +
+      rec.lines.map(l => `<div class="jline rec"><span class="h">${esc(new Date(l.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</span> ` +
+        `<b>${esc(l.outcome)}</b> ${l.kind === "card" ? "card" + (l.by ? " (" + esc(l.by) + ")" : "") + ": " : ""}${esc(l.name)}${l.what ? " · " + esc(l.what) : ""}</div>`).join("");
   }).catch(e => {
-    for (const id of ["today","repos","commits","journal"]) fail($(id), e.message);
+    for (const id of ["today","repos","commits","journal","record"]) fail($(id), e.message);
   });
 }
 

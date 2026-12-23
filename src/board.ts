@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { config, DATA_DIR, ROOT } from "./config.js";
+import { actionRecord, checkLine } from "./actions.js";
 import { boxes, loadJobs, type JobRecord } from "./remote.js";
 
 const execFileAsync = promisify(execFile);
@@ -199,6 +200,12 @@ function floor() {
   }));
 }
 
+/** What the tool loop wrote down, and whether it still matches itself. The journal above is his account; this is not. */
+function record() {
+  const check = actionRecord.verify();
+  return { ok: check.ok, says: checkLine(check), lines: actionRecord.recent(40).map(({ at, kind, name, what, outcome, by }) => ({ at, kind, name, what, outcome, by })) };
+}
+
 /** Everything the board needs, gathered in parallel. */
 export async function board() {
   const [r, c, w] = await Promise.all([repos(), commits(), weather()]);
@@ -208,6 +215,7 @@ export async function board() {
     repos: r,
     commits: c,
     journal: journal(),
+    record: record(),
     floor: floor(),
   };
 }

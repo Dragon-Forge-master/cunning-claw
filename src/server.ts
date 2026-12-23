@@ -11,7 +11,7 @@ import { installedModels, pickLocalModel } from "./local-model.js";
 import { openAiEndpoint } from "./brain.js";
 import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
-import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
+import { getHistory, listPastConversations, openPastConversation, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
 import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions, undoStore } from "./tools.js";
 import { makeDiff } from "./filewatch.js";
 import { createApprovals } from "./approvals.js";
@@ -32,6 +32,7 @@ import { privateTmp } from "./private-tmp.js";
 import { redact, redactDeep } from "./redact.js";
 import { banner } from "./banner.js";
 import { board } from "./board.js";
+import { actionRecord } from "./actions.js";
 import { clearJobGrant, grantForTask, setTrustedMode, trustedModeOn } from "./consequence.js";
 import { loadTrusted, saveTrusted } from "./trusted.js";
 import * as workorder from "./workorder.js";
@@ -349,6 +350,7 @@ const approvals = createApprovals({
   },
   timeoutMs: () => config.commandPolicy.approvalTimeoutMs,
   grantForTask,
+  onSettled: (summary, approved, by) => actionRecord.append({ kind: "card", name: summary, what: "", outcome: approved ? "approved" : "denied", by }),
 });
 
 /** A phone line may answer only real cards; practice ones never left the HUD. */
@@ -866,6 +868,18 @@ app.post("/api/reset", (_req, res) => {
   // Reset clears the real conversation, so practice must hand it back first.
   learn.operatorTurn();
   resetHistory();
+  res.json({ ok: true });
+});
+
+/** Conversations set aside by RESET, and opening one again. The one in hand is set aside first, never lost. */
+app.get("/api/conversations", (_req, res) => {
+  res.json(redactDeep({ conversations: listPastConversations() }));
+});
+
+app.post("/api/conversations/open", (req, res) => {
+  learn.operatorTurn();
+  if (turnInFlight().busy) return res.status(409).json({ error: "He is in the middle of something. Let him finish, or press STOP, then open it." });
+  if (!openPastConversation(String(req.body?.id ?? ""))) return res.status(404).json({ error: "That conversation could not be opened." });
   res.json({ ok: true });
 });
 

@@ -2455,8 +2455,45 @@ $("stop-btn")?.addEventListener("click", async () => {
 $("reset-btn").addEventListener("click", async () => {
   await fetch("/api/reset", { method: "POST" });
   chatLog.innerHTML = "";
-  addMsg("system", "Conversation cleared.");
+  addMsg("system", "Conversation set aside. PAST opens it again.");
 });
+
+// Conversations set aside by RESET (src/conversations.ts).
+async function showPast() {
+  const list = $("past-list");
+  list.innerHTML = "";
+  $("past-said").textContent = "";
+  let past = [];
+  try { past = (await (await fetch("/api/conversations")).json()).conversations || []; }
+  catch { $("past-said").textContent = "He could not be reached."; return; }
+  if (!past.length) { $("past-said").textContent = "Nothing here yet. RESET puts the conversation you are in here."; return; }
+  for (const c of past) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "skill-card";
+    const title = document.createElement("span");
+    title.className = "sk-label";
+    title.textContent = c.title;
+    const when = document.createElement("span");
+    when.className = "sk-desc";
+    when.textContent = `${new Date(c.at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${c.messages} message${c.messages === 1 ? "" : "s"}`;
+    row.append(title, when);
+    row.onclick = async () => {
+      row.disabled = true;
+      const r = await fetch("/api/conversations/open", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: c.id }),
+      }).catch(() => null);
+      if (r?.ok) { $("past-overlay").hidden = true; await paintHistory(); return; }
+      $("past-said").textContent = r ? (await r.json()).error : "He could not be reached.";
+      row.disabled = false;
+    };
+    list.appendChild(row);
+  }
+}
+$("past-toggle").addEventListener("click", () => { $("past-overlay").hidden = false; showPast(); });
+$("past-close").addEventListener("click", () => { $("past-overlay").hidden = true; });
+$("past-overlay").addEventListener("click", (e) => { if (e.target === $("past-overlay")) $("past-overlay").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("past-overlay").hidden = true; });
 
 // ---------------------------------------------------------------------------
 // In-HUD viewport (Claude Code-style preview pane)
@@ -2650,6 +2687,14 @@ async function pollStatus() {
 pollStatus();
 setInterval(pollStatus, 5000);
 
+async function paintHistory() {
+  try {
+    const history = await (await fetch("/api/history")).json();
+    chatLog.innerHTML = "";
+    for (const m of history) addMsg(m.role === "user" ? "user" : "cunningclaw", m.text);
+  } catch { /* fresh start */ }
+}
+// On load nothing is cleared: a line shown while the page was opening stays.
 (async () => {
   try {
     const history = await (await fetch("/api/history")).json();

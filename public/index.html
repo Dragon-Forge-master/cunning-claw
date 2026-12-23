@@ -51,7 +51,8 @@
         <button id="pocket-toggle" class="ctl" title="Pocket Claw — pair a phone, revoke one">POCKET</button>
         <button id="trusted-btn" class="ctl" title="Trusted mode — ordinary work without a card; sends, posts, payments and deletions still ask">TRUSTED: OFF</button>
         <button id="stop-btn" class="ctl" title="Abandon the request in flight" style="display:none">STOP</button>
-        <button id="reset-btn" class="ctl" title="Clear conversation">RESET</button>
+        <button id="past-toggle" class="ctl" title="Past conversations: open one again">PAST</button>
+        <button id="reset-btn" class="ctl" title="Set this conversation aside and start a new one. PAST opens it again.">RESET</button>
         <span id="conn-dot" class="dot"></span>
       </div>
     </header>
@@ -161,6 +162,20 @@
         <button type="button" id="skills-close" class="ctl">CLOSE</button>
       </div>
       <div id="skills-list"></div>
+    </div>
+  </div>
+
+  <div id="past-overlay" class="sheet-overlay" hidden>
+    <div class="skills-sheet">
+      <div class="skills-head">
+        <div>
+          <div class="panel-title">PAST CONVERSATIONS</div>
+          <p class="skills-hint">Open one to carry on where you left it. The one you are in now is kept here in its place.</p>
+        </div>
+        <button type="button" id="past-close" class="ctl">CLOSE</button>
+      </div>
+      <p id="past-said" class="skills-hint" role="status"></p>
+      <div id="past-list"></div>
     </div>
   </div>
 

@@ -118,6 +118,10 @@ const SENSITIVE_PREFIXES = [
   path.join(DATA_DIR, "hud-key"),
   path.join(DATA_DIR, "hud-sessions.json"),
   path.join(DATA_DIR, "history.json"),
+  // Past conversations, which hold everything the live one did.
+  path.join(DATA_DIR, "history-archive"),
+  // The record of what he did (actions.ts): not his to read past or to tidy.
+  path.join(DATA_DIR, "actions"),
   path.join(DATA_DIR, "memory.json"),
   path.join(DATA_DIR, "remote-jobs.json"),
   // Foreman transcripts and records: every line Claude Code streamed, and the

@@ -1,3 +1,4 @@
+import { actionRecord, checkLine } from "./actions.js";
 import fs from "node:fs";
 import { probePort, type Occupant } from "./port-clash.js";
 import net from "node:net";
@@ -530,6 +531,8 @@ export async function runDoctor(): Promise<DoctorCheck[]> {
     try { raw = fs.readFileSync(historyFile, "utf-8"); } catch { raw = ""; }
   }
   out.push(checkHistoryJson(raw, "data/history.json"));
+  const record = actionRecord.verify();
+  out.push(row("record", record.ok ? "ok" : "warn", false, `The record of what he did: ${checkLine(record)}`));
 
   return out;
 }
