@@ -175,11 +175,18 @@ export function withinServed(dir: string, target: string): boolean {
   }
 }
 
+/**
+ * Everything under a token, the bare folder included (the braces: Express 5
+ * wants a named wildcard, and one that may be empty has to say so).
+ */
+export const SERVED_ROUTE = "/served/:token/{*rel}";
+
 export function serveViewportFile(req: Request, res: Response): void {
   res.set(SERVED_HEADERS);
   const dir = servedDir(String(req.params.token ?? ""));
   if (!dir) return void res.status(404).send("Nothing is served under that token.");
-  const rel = String((req.params as Record<string, string>)[0] ?? "") || "index.html";
+  // One entry per path segment, already decoded.
+  const rel = ([] as string[]).concat(req.params.rel ?? []).join("/") || "index.html";
   const target = path.resolve(dir, rel);
   if (target !== dir && !target.startsWith(dir + path.sep)) {
     return void res.status(403).send("Path escapes the served folder.");
@@ -192,8 +199,10 @@ export function serveViewportFile(req: Request, res: Response): void {
   if (!withinServed(dir, target)) return void res.status(403).send("That is a link out of the served folder.");
   if (fs.statSync(target).isDirectory()) {
     const index = path.join(target, "index.html");
-    if (fs.existsSync(index)) return res.sendFile(index);
+    if (fs.existsSync(index)) return res.sendFile(path.relative(dir, index), { root: dir });
     return void res.status(404).send("No index.html in that folder.");
   }
-  res.sendFile(target);
+  // From the served folder, not by full path: Express refuses a full path with
+  // a dot-folder in it, and an installed claw's workspace is under ~/.local.
+  res.sendFile(path.relative(dir, target), { root: dir });
 }

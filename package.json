@@ -18,14 +18,14 @@
     "site:seo": "node scripts/site-seo.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.110.0",
-    "express": "^4.22.3"
+    "@anthropic-ai/sdk": "^1.25.0",
+    "express": "^5.3.0"
   },
   "devDependencies": {
-    "@types/express": "^4.17.21",
-    "@types/node": "^22.0.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   },
   "license": "MIT",
   "author": "Dragon Forge AI (https://github.com/Dragon-Forge-master)",

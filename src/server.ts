@@ -60,7 +60,7 @@ import { startNtfy, sendApprovalAlert, approvalSettled as ntfySettled, ntfyStatu
 import { startHomeWatch, homeWatchStatus } from "./home-events.js";
 import { describeVisitor } from "./home-vision.js";
 import { inRange as receiptsInRange, loadLedger as loadReceipts, toCsv as receiptsCsv } from "./receipts.js";
-import { openPreview, closePreview, reloadPreview, previewState, serveViewportFile } from "./preview.js";
+import { openPreview, closePreview, reloadPreview, previewState, SERVED_ROUTE, serveViewportFile } from "./preview.js";
 import fs from "node:fs";
 import { collapseHome, isSensitivePath } from "./paths.js";
 import { listKeys, setKey, deleteKey, checkKey } from "./keys.js";
@@ -192,19 +192,26 @@ app.get(IDENTITY_PATH, identityRoute(VERSION));
 // A HUD page is given only to a browser that holds a session or brings the
 // one-time key (admitToHud in auth.ts says why). The session's cookie is what
 // EventSource, which cannot set headers, authenticates with afterwards.
+/**
+ * One of the HUD's own pages. Named from its folder, never by full path:
+ * Express 5 answers 404 for a full path with a dot-folder anywhere in it, and
+ * an AppImage runs from /tmp/.mount_… (src/server-boot.test.ts).
+ */
+const sendPage = (res: express.Response, page: string) => res.sendFile(page, { root: path.join(ROOT, "public") });
+
 app.get(["/board", "/board.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "board.html"));
+  sendPage(res, "board.html");
 });
 
 app.get(["/docs", "/docs.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "docs.html"));
+  sendPage(res, "docs.html");
 });
 
 app.get(["/keys", "/keys.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "keys.html"));
+  sendPage(res, "keys.html");
 });
 
 // X sends the browser back here after Connect X (src/x-oauth.ts). Outside the
@@ -238,7 +245,7 @@ app.get(X_CALLBACK_PATH, async (req, res) => {
 
 app.get(["/welcome", "/welcome.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "welcome.html"));
+  sendPage(res, "welcome.html");
 });
 
 app.get(["/", "/index.html"], (req, res) => {
@@ -246,7 +253,7 @@ app.get(["/", "/index.html"], (req, res) => {
   // With no brain able to run, the HUD would only answer "no key". Send a new
   // owner to the page that fixes that; ?hud opens the HUD regardless.
   if (setupNeeded() && req.query.hud === undefined) return res.redirect(302, "/welcome");
-  res.sendFile(path.join(ROOT, "public", "index.html"));
+  sendPage(res, "index.html");
 });
 
 // The static assets are the same files any visitor to the page would fetch;
@@ -1119,7 +1126,7 @@ app.get("/api/status", async (_req, res) => {
  * sensitive-path denylist applies file by file, and every answer is boxed
  * out of the HUD's origin (serveViewportFile in preview.ts says why).
  */
-app.get("/served/:token/*", serveViewportFile);
+app.get(SERVED_ROUTE, serveViewportFile);
 
 app.post("/api/preview", (req, res) => {
   const action = String(req.body?.action ?? "open");
@@ -1363,7 +1370,11 @@ app.post("/api/voice/sample", async (req, res) => {
 
 // --- Boot -------------------------------------------------------------------
 const { port, host } = config.server;
-const httpServer = app.listen(port, host, async () => {
+const httpServer = app.listen(port, host, async (failed?: Error) => {
+  // Express 5 calls this for a failed listen as well. The error handler below
+  // deals with that; carrying on here would do exactly what the next comment
+  // warns of, and write a new key over the running claw's.
+  if (failed) return;
   // A fresh key for this run, written where the launcher and `npm run hud`
   // read it. First thing once the port is ours: it used to be written after
   // the voice, ears and connectors had been looked for, which can take longer
