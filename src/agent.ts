@@ -5,7 +5,7 @@ import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { addressed, config, DATA_DIR, HOME_ROOT, ROOT } from "./config.js";
 import { memorySnapshot } from "./memory.js";
-import { executeTool, setPracticeSimulator, syncForgeSceneTool, syncShowWhereTool, syncUndoTool, syncWebSearchTool, toolDefinitions, type ToolContext } from "./tools.js";
+import { executeTool, setPracticeSimulator, syncForgeSceneTool, syncShowWhereTool, syncCalendarTool, syncUndoTool, syncWebSearchTool, toolDefinitions, type ToolContext } from "./tools.js";
 import { enforceGuard, requiresTrustedBrain, isTrustedBrain, historyIsTainted, isUntrustedToolCall, suggestCheapBrain, suggestCapableBrain } from "./routing.js";
 import { containsSecret, redactDeep, isCleanBase64, isSecretReply } from "./redact.js";
 import { clearTaskGrant, trustedActive } from "./consequence.js";
@@ -835,6 +835,8 @@ function toolsForCall(includeMcp: boolean): Anthropic.Tool[] {
   syncWebSearchTool();
   // undo_change exists only once there is a change to undo (tools.ts).
   syncUndoTool();
+  // calendar exists only while the operator has saved an address for one (tools.ts).
+  syncCalendarTool();
   const picked = diet.assembleTools(toolDefinitions as Anthropic.Tool[], listMcpTools(), mcpToolDefinitions, includeMcp);
   dietRoster = picked.roster;
   return picked.tools;

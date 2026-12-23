@@ -24,6 +24,7 @@ import { isAgentDesktopTool, isSnapshotLike, judgeDesktopCall, rememberSnapshot,
 import { makeDiff, snapshot, record } from "./filewatch.js";
 import { UndoStore } from "./undo.js";
 import { searchProviders, webSearch } from "./search.js";
+import { calendarAddresses, calendarTool } from "./calendar.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
@@ -1696,6 +1697,27 @@ export const WEB_SEARCH_TOOL: Anthropic.Tool = {
   },
 };
 
+export const CALENDAR_TOOL: Anthropic.Tool = {
+  name: "calendar",
+  description: "Read the operator's calendar: what is on, day by day. Read-only. Use it before saying they are free or suggesting a time.",
+  input_schema: {
+    type: "object",
+    properties: {
+      from: { type: "string", description: "First day, YYYY-MM-DD (default today)" },
+      days: { type: "integer", description: "How many days, 1 to 31 (default 7)" },
+    },
+    additionalProperties: false,
+  },
+};
+
+/** Offer calendar exactly while an address for one is saved. */
+export function syncCalendarTool(want = calendarAddresses().length > 0): boolean {
+  const at = toolDefinitions.indexOf(CALENDAR_TOOL);
+  if (want && at < 0) toolDefinitions.push(CALENDAR_TOOL);
+  if (!want && at >= 0) toolDefinitions.splice(at, 1);
+  return want;
+}
+
 /** Offer web_search exactly while it is switched on and a key can pay for it. */
 export function syncWebSearchTool(want = config.webSearch.enabled && searchProviders().length > 0): boolean {
   const at = toolDefinitions.indexOf(WEB_SEARCH_TOOL);
@@ -3080,6 +3102,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "read_file": return await readFileTool(input);
       case "read_document": return await readDocument(input);
       case "write_file": return await writeFileTool(input, ctx);
+      case "calendar": return await calendarTool(input);
       case "web_search":
         if (!config.webSearch.enabled) return "Web search is switched off in claw.config.json (webSearch.enabled).";
         return await webSearch(input?.query);

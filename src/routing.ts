@@ -54,6 +54,8 @@ export const UNTRUSTED_TOOLS = new Set([
   // Entity names and states: a media player's "now playing", a calendar
   // entry, a doorbell's text are all written by someone else.
   "home_assistant",
+  // An invitation is written by whoever sent it, and lands without being accepted.
+  "calendar",
 ]);
 
 /**

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { HOME_ROOT } from "./config.js";
 import { usablePassphrase } from "./approvals.js";
+import { CALENDAR_ENV, refuseAddress } from "./calendar.js";
 
 /**
  * The Keys page's engine — the easy-secrets place.
@@ -61,6 +62,8 @@ export const KEY_ROSTER: KeySpec[] = [
     hint: "Your own Discord id — the only user the bot will obey." },
   { name: "ELEVENLABS_API_KEY", label: "ElevenLabs key (optional voice)", applies: "live", where: "https://elevenlabs.io/app/settings/api-keys",
     hint: "Only if you want him to speak with an ElevenLabs voice. Saving the key changes nothing by itself: choose a voice from the voice menu in the header. While it is on, the words he says are sent to ElevenLabs." },
+  { name: CALENDAR_ENV, label: "Calendar address", applies: "live", hideTail: true, refuse: refuseAddress,
+    hint: "So he can read your calendar. He cannot change it. Google: on a computer, Settings, your calendar, Integrate calendar, Secret address in iCal format. Outlook on the web: Settings, Calendar, Shared calendars, Publish a calendar, then the ICS link. Anyone who has this address can read the calendar, so treat it like a key; the same page can reset it. For two calendars, paste both with a space between." },
   { name: "REPLICATE_API_TOKEN", label: "Replicate token", applies: "live", where: "https://replicate.com/account/api-tokens",
     hint: "For image, video and music generation. Starts r8_." },
   { name: "X_CLIENT_ID", label: "X Client ID", applies: "live", where: "https://developer.x.com/en/portal/dashboard",

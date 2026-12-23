@@ -39,6 +39,14 @@ src/addressed.ts   the open mic's "was that said to him?": his name, or a judged
 src/marketing.ts   the consent register and the guard on every marketing send (marketing_audience, send_email, vendor MCP sends)
 src/wall.ts        site_wall: the site's "ask the forge" wall — fenced reads, every publish behind a card
 src/connector-guide.ts connector_guide: how each catalogue connector signs in, and the steps, from the catalogue
+src/search.ts      web_search on an OpenRouter or paid Gemini key: the question cleaned, the answer fenced, no answer without a search
+src/calendar.ts    the calendar tool: an iCal address read, repeats and time zones worked out, read-only
+src/undo.ts        the bytes a file had before the claw wrote it; refuses when the file has changed since (a leaf)
+src/actions.ts     the record: a chained line per tool used and card answered, and the check that none has changed
+src/conversations.ts conversations set aside by RESET, and opening one again
+src/skill-check.ts holds a skill whose wording reads as orders until the operator accepts those exact words
+src/retirements.ts the dates models and Node lines end, and what follows each; brain.ts hands over on the day (a leaf)
+src/claude-call.ts the direct Claude client for the key in force, and which settings a model takes
 src/embed.ts       embeddings client (Gemini, OpenRouter, Ollama) for memory search by meaning
 src/memory.ts      memory facts, hybrid keyword + meaning search, testimony stamps
 src/ears.ts        local speech-to-text through whisper.cpp (POST /api/listen)

@@ -33,20 +33,20 @@ still exist. It is not every project on GitHub; nobody can index that.
   configures a sandbox.
 - **Security is now a selling point** for a whole group: IronClaw, NanoClaw, ZeroClaw, QwenPaw.
 
-### What they have and we do not
+### What they had and we did not
 
-Each was checked against our source on the same day. In the order we would build them:
+Each was checked against our source on 23 December. Six of the eight were built that evening.
 
 | Gap | Who has it | Where we are |
 | --- | --- | --- |
-| **Undo for files** | Agent Zero, Moltis (its own skills and memory) | The HUD shows what changed and cannot put it back. Comments in `src/tools.ts` promised an undo that was never built |
-| **Web search out of the box** | OpenHuman, NanoClaw, QwenPaw, AionUi | Built in only on the direct Anthropic brain, and off. Otherwise the owner must connect Tavily or Exa; the default brain cannot search |
-| **A calendar** | Moltis, OpenJarvis | None built in |
-| **Checking a skill before it is armed** | QwenPaw | A skill he writes raises a card, and connector descriptions are screened. A skill folder dropped in is not screened |
+| **Undo for files** | Agent Zero, Moltis (its own skills and memory) | **Built.** Every write by his file tools (`src/undo.ts`). Not what a shell command did |
+| **Web search out of the box** | OpenHuman, NanoClaw, QwenPaw, AionUi | **Built** (`src/search.ts`), from the providers' documentation; not yet run on a live key |
+| **A calendar** | Moltis, OpenJarvis | **Built, reading only** (`src/calendar.ts`). Moltis runs a calendar server; ours cannot add an event |
+| **Checking a skill before it is armed** | QwenPaw | **Built** (`src/skill-check.ts`): its words. Scripts that come with a skill are not read |
+| **Separate conversations** | OpenClaw, AionUi, Agent Zero, Moltis | **Partly.** Past ones open again; still one at a time |
+| **Tamper-evident record of actions** | ZeroClaw | **Built** (`src/actions.ts`): it shows an edit, and cannot prevent one |
 | **Work started by an event** | ZeroClaw, IronClaw, OpenHuman | Home Assistant events and the clock only |
 | **Live two-way voice** | OpenClaw, OpenHuman | Push-to-talk and LIVE, in turns. The wake word still needs the browser's ears |
-| **Separate conversations** | OpenClaw, AionUi, Agent Zero, Moltis | One conversation; old ones are archived on reset and cannot be reopened from the HUD |
-| **Tamper-evident record of actions** | ZeroClaw | A plain Markdown journal |
 
 ### What we have that their pages do not mention
 
