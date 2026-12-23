@@ -1788,6 +1788,7 @@ function renderSkillsList() {
     title.textContent = g.label;
     wrap.appendChild(title);
     for (const s of g.items) {
+      if (s.held) { wrap.appendChild(heldSkillCard(s)); continue; }
       const card = document.createElement("button");
       card.type = "button";
       card.className = "skill-card" + (armedSkills.includes(s.name) ? " armed" : "");
@@ -1830,13 +1831,63 @@ function renderSkillsList() {
   }
 }
 
+/**
+ * A skill held for its wording (src/skill-check.ts). It cannot be armed. It is
+ * read here first, all of it, and ACCEPT appears only once it has been opened.
+ */
+function heldSkillCard(s) {
+  const card = document.createElement("div");
+  card.className = "skill-card held";
+  card.dataset.name = s.name;
+  const lab = document.createElement("span");
+  lab.className = "sk-label";
+  lab.textContent = `${s.label} — held`;
+  const why = document.createElement("span");
+  why.className = "sk-desc";
+  why.textContent = `He has not been shown this skill, because ${s.held.join("; and ")}. Read it before you let him have it.`;
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "ctl";
+  open.textContent = "READ IT";
+  const said = document.createElement("span");
+  said.className = "sk-desc";
+  open.onclick = async () => {
+    said.textContent = "";
+    try {
+      const res = await fetch(`/api/skills/${encodeURIComponent(s.name)}`);
+      const d = await res.json();
+      if (!res.ok || !d.hash) { loadSkills(); return; }
+      const body = document.createElement("div");
+      body.className = "sk-more sk-all";
+      body.textContent = d.body;
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.className = "ctl";
+      accept.textContent = "ACCEPT THESE WORDS";
+      accept.onclick = async () => {
+        accept.disabled = true;
+        const r = await fetch(`/api/skills/${encodeURIComponent(s.name)}/accept`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hash: d.hash }),
+        }).catch(() => null);
+        if (r?.ok) { loadSkills(); return; }
+        said.textContent = r ? (await r.json()).error : "He could not be reached.";
+        accept.disabled = false;
+      };
+      card.querySelector(".sk-more")?.remove();
+      open.replaceWith(body, accept);
+    } catch { said.textContent = "He could not be reached."; }
+  };
+  card.append(lab, why, open, said);
+  return card;
+}
+
 async function loadSkills() {
   try {
     const res = await fetch("/api/skills");
     if (!res.ok) return;
     const data = await res.json();
     skillCatalog = Array.isArray(data.skills) ? data.skills : [];
-    armedSkills = armedSkills.filter((n) => skillCatalog.some((s) => s.name === n));
+    armedSkills = armedSkills.filter((n) => skillCatalog.some((s) => s.name === n && !s.held));
     saveArmed();
     renderArmedRow();
     if ($("skills-overlay") && !$("skills-overlay").hidden) renderSkillsList();

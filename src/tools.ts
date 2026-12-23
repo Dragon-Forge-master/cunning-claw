@@ -23,6 +23,7 @@ import { trustedPath } from "./trusted.js";
 import { isAgentDesktopTool, isSnapshotLike, judgeDesktopCall, rememberSnapshot, ringOn, whereIs } from "./agent-desktop.js";
 import { makeDiff, snapshot, record } from "./filewatch.js";
 import { UndoStore } from "./undo.js";
+import { searchProviders, webSearch } from "./search.js";
 import { addLesson, AUTHORED_FILES, cleanLesson, listSkills, readSkill, writeSkill } from "./workspace.js";
 import { landscapeSummary } from "./landscape.js";
 import { generateImage } from "./imagine.js";
@@ -230,18 +231,6 @@ export const toolDefinitions: Anthropic.Tool[] = [
       additionalProperties: false,
     },
     strict: true,
-  },
-  {
-    name: "undo_change",
-    description:
-      "Put a file back as it was before you wrote, edited or copied over it. With no id, lists the changes that can " +
-      "be undone, newest first. With an id, asks the operator and restores that one; a file changed since is left " +
-      "alone. It covers your own file tools only, never what a shell command did.",
-    input_schema: {
-      type: "object",
-      properties: { id: { type: "string", description: "The change's id from the list" } },
-      additionalProperties: false,
-    },
   },
   {
     name: "grep",
@@ -1672,6 +1661,49 @@ export function syncShowWhereTool(tools: { serverId: string; remoteName: string 
   return want;
 }
 
+/** On the bench only once there is something to undo: every request pays for every schema. */
+export const UNDO_TOOL: Anthropic.Tool = {
+  name: "undo_change",
+  description:
+    "Put a file back as it was before you wrote, edited or copied over it. With no id, lists the changes that can " +
+    "be undone, newest first. With an id, asks the operator and restores that one; a file changed since is left " +
+    "alone. It covers your own file tools only, never what a shell command did.",
+  input_schema: {
+    type: "object",
+    properties: { id: { type: "string", description: "The change's id from the list" } },
+    additionalProperties: false,
+  },
+};
+
+export function syncUndoTool(want = undoStore.list().length > 0): boolean {
+  const at = toolDefinitions.indexOf(UNDO_TOOL);
+  if (want && at < 0) toolDefinitions.push(UNDO_TOOL);
+  if (!want && at >= 0) toolDefinitions.splice(at, 1);
+  return want;
+}
+
+/** Named as Anthropic's own is, so the prompt, the taint list and the operator have one word for it. */
+export const WEB_SEARCH_TOOL: Anthropic.Tool = {
+  name: "web_search",
+  description:
+    "Search the web for anything current or outside your knowledge: news, prices, opening times, versions, people, rules. " +
+    "Returns a short answer with its sources. Name the sources you rely on.",
+  input_schema: {
+    type: "object",
+    properties: { query: { type: "string", description: "The question, in words" } },
+    required: ["query"],
+    additionalProperties: false,
+  },
+};
+
+/** Offer web_search exactly while it is switched on and a key can pay for it. */
+export function syncWebSearchTool(want = config.webSearch.enabled && searchProviders().length > 0): boolean {
+  const at = toolDefinitions.indexOf(WEB_SEARCH_TOOL);
+  if (want && at < 0) toolDefinitions.push(WEB_SEARCH_TOOL);
+  if (!want && at >= 0) toolDefinitions.splice(at, 1);
+  return want;
+}
+
 /** Test seam: stand in for ffmpeg/Blender probes (and soft render) without a machine. */
 let forgeSceneDeps: ForgeSceneDeps = {};
 export function setForgeSceneDepsForTests(deps: ForgeSceneDeps | null): void {
@@ -3048,6 +3080,9 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       case "read_file": return await readFileTool(input);
       case "read_document": return await readDocument(input);
       case "write_file": return await writeFileTool(input, ctx);
+      case "web_search":
+        if (!config.webSearch.enabled) return "Web search is switched off in claw.config.json (webSearch.enabled).";
+        return await webSearch(input?.query);
       case "undo_change": return await undoTool(input, ctx);
       case "edit_file": {
         if (path.resolve(resolveWorkPath(String(input.path ?? ""))) === path.resolve(cunningclawMcpPath())) {

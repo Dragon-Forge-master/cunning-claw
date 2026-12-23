@@ -357,6 +357,10 @@ main { display: flex; flex: 1; gap: 14px; min-height: 0; position: relative; }
 }
 .skill-card:hover { border-color: var(--cyan); }
 .skill-card.armed { border-color: var(--cyan); box-shadow: 0 0 10px var(--cyan-glow); background: rgba(53,214,237,0.1); }
+.skill-card.held { border-color: var(--amber); cursor: default; }
+.skill-card.held .sk-label { color: var(--amber); }
+.skill-card.held .ctl { margin-top: 8px; }
+.skill-card .sk-all { max-height: 320px; overflow: auto; }
 .skill-card .sk-label { color: var(--cyan); font-size: 13px; letter-spacing: 1px; display: block; }
 .skill-card .sk-desc { font-size: 11px; color: var(--cyan-dim); line-height: 1.45; margin-top: 4px; display: block; }
 .skill-card .sk-more {

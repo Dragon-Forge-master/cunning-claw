@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { executeTool, undoStore } from "./tools.js";
+import { executeTool, syncUndoTool, toolDefinitions, undoStore } from "./tools.js";
 import { isSensitivePath } from "./paths.js";
 import { ownSecrets } from "./sandbox.js";
 import { DATA_DIR } from "./config.js";
@@ -19,6 +19,15 @@ function ctx(answer = true) {
     requestApproval: async (summary: string, detail: string) => { cards.push({ summary, detail }); return answer; },
   } as any;
 }
+
+test("undo_change is offered once there is something to undo, and not before", () => {
+  const there = () => toolDefinitions.some((t) => t.name === "undo_change");
+  syncUndoTool(false);
+  assert.equal(there(), false);
+  syncUndoTool(true); syncUndoTool(true);
+  assert.equal(toolDefinitions.filter((t) => t.name === "undo_change").length, 1);
+  syncUndoTool();
+});
 
 test("a write and an edit each offer an undo, and the undo card shows what goes back", async () => {
   const file = path.join(dir, "quote.txt");

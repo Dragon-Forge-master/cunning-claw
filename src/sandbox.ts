@@ -212,6 +212,8 @@ export function ownSecrets(): string[] {
     // Files as they were before the claw wrote them (undo.ts): a boxed command
     // that could write here could choose what an undo puts back.
     path.join(DATA_DIR, "undo"),
+    // The skills the operator accepted: a command that wrote here could accept its own.
+    path.join(DATA_DIR, "skill-accepts.json"),
     PROFILE_DIR,
   ];
 }

@@ -162,7 +162,8 @@ export function record(
   const change: FileChange = {
     path: filePath,
     name: path.basename(filePath),
-    action: isNew ? "write" : action,
+    // "write" is what the HUD labels "new"; a whole file written over is a change to one.
+    action: isNew ? "write" : action === "write" ? "edit" : action,
     at: new Date().toISOString(),
     bytes,
     diff,

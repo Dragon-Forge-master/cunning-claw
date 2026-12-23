@@ -12,7 +12,7 @@
     "persist": true
   },
   "webSearch": {
-    "enabled": false,
+    "enabled": true,
     "maxUses": 5
   },
   "commandPolicy": {

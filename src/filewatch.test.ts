@@ -50,3 +50,13 @@ test("a file too big to compare line by line still shows the change, coarsely", 
   assert.ok(d.added >= 1300 && d.removed >= 1300);
   assert.ok(d.diff.length <= 6000, "and the view stays a view");
 });
+
+test("writing over a file that was there is a change, not a new file", async () => {
+  const { record, snapshot } = await import("./filewatch.js");
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claw-fw-")), "a.txt");
+  fs.writeFileSync(f, "one");
+  const before = snapshot(f);
+  fs.writeFileSync(f, "two");
+  assert.equal(record(f, "write", before)?.action, "edit");
+});

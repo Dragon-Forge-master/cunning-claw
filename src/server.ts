@@ -51,7 +51,7 @@ import {
 import { startHeartbeat, heartbeatStatus } from "./heartbeat.js";
 import { startSchedule, scheduleStatus } from "./schedule.js";
 import { startRemoteWatch } from "./remote-watch.js";
-import { listSkills, readSkill, skillCatalog } from "./workspace.js";
+import { acceptHeldSkill, heldSkill, listSkills, readSkill, skillCatalog } from "./workspace.js";
 import { loadLandscape } from "./landscape.js";
 import { brainLabel, brainReady, activeProvider, applyBrainCommand, catalogStatus, bootBrainLines, bannerBrain, missingKeyHint, sessionSpend, lastTurnCost } from "./brain.js";
 import { createRequire } from "node:module";
@@ -1136,7 +1136,7 @@ app.get("/api/changes", (_req, res) => {
     try { now = fs.readFileSync(e.path); } catch { /* gone: the diff says so */ }
     const text = !before?.includes(0) && !now?.includes(0);
     const d = text ? makeDiff(before?.toString("utf-8") ?? "", now?.toString("utf-8") ?? "") : { diff: "(not text)", added: 0, removed: 0 };
-    changes.push({ path: e.path, name: path.basename(e.path), action: e.before === null ? "write" : e.action, at: e.at, bytes: now?.length ?? 0, ...d, undoId: e.id });
+    changes.push({ path: e.path, name: path.basename(e.path), action: e.before === null ? "write" : "edit", at: e.at, bytes: now?.length ?? 0, ...d, undoId: e.id });
   }
   res.json(redactDeep({ changes }));
 });
@@ -1197,13 +1197,22 @@ app.get("/api/skills/:name", (req, res) => {
   const name = String(req.params.name ?? "").trim();
   const known = listSkills().find((s) => s.name === name || s.dir === name);
   if (!known) return res.status(404).json({ error: `No skill named "${name}"` });
+  const held = known.held ? heldSkill(name) : null;
   res.json({
     name: known.name,
     label: known.label,
     category: known.category,
     description: known.description,
-    body: readSkill(known.name),
+    ...(held ? { held: held.why, hash: held.hash, body: held.text } : { body: readSkill(known.name) }),
   });
+});
+
+/** The operator has read a held skill and wants it. The hash says which words they read. */
+app.post("/api/skills/:name/accept", (req, res) => {
+  if (!acceptHeldSkill(String(req.params.name ?? ""), String(req.body?.hash ?? ""))) {
+    return res.status(409).json({ error: "That skill has changed since you opened it, or is no longer held. Open it again." });
+  }
+  res.json({ ok: true, skills: skillCatalog() });
 });
 
 app.post("/api/mcp", async (req, res) => {
