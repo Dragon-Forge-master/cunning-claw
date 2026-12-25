@@ -11,8 +11,9 @@ import { installedModels, pickLocalModel } from "./local-model.js";
 import { openAiEndpoint } from "./brain.js";
 import { buildLinks } from "./links.js";
 import { createAsides, isRedirect, QUEUE_LIMIT } from "./aside.js";
-import { getHistory, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
-import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions } from "./tools.js";
+import { getHistory, listPastConversations, openPastConversation, resetHistory, runTurn, cancelTurn, turnInFlight, quickAnswer, noteAside, onTurnIdle, CONTEXT_END, setAsideHistory, restoreHistory, onOperatorTurn, setLearnContext, type AgentEvents } from "./agent.js";
+import { freeWriteZone, setPracticeSimulator, syncXTool, systemStatusText, toolDefinitions, undoStore } from "./tools.js";
+import { makeDiff } from "./filewatch.js";
 import { createApprovals } from "./approvals.js";
 import { createLearn } from "./learn.js";
 import { clearInjectionAlarm } from "./injection.js";
@@ -31,6 +32,7 @@ import { privateTmp } from "./private-tmp.js";
 import { redact, redactDeep } from "./redact.js";
 import { banner } from "./banner.js";
 import { board } from "./board.js";
+import { actionRecord } from "./actions.js";
 import { clearJobGrant, grantForTask, setTrustedMode, trustedModeOn } from "./consequence.js";
 import { loadTrusted, saveTrusted } from "./trusted.js";
 import * as workorder from "./workorder.js";
@@ -50,7 +52,7 @@ import {
 import { startHeartbeat, heartbeatStatus } from "./heartbeat.js";
 import { startSchedule, scheduleStatus } from "./schedule.js";
 import { startRemoteWatch } from "./remote-watch.js";
-import { listSkills, readSkill, skillCatalog } from "./workspace.js";
+import { acceptHeldSkill, heldSkill, listSkills, readSkill, skillCatalog } from "./workspace.js";
 import { loadLandscape } from "./landscape.js";
 import { brainLabel, brainReady, activeProvider, applyBrainCommand, catalogStatus, bootBrainLines, bannerBrain, missingKeyHint, sessionSpend, lastTurnCost } from "./brain.js";
 import { createRequire } from "node:module";
@@ -60,7 +62,7 @@ import { startNtfy, sendApprovalAlert, approvalSettled as ntfySettled, ntfyStatu
 import { startHomeWatch, homeWatchStatus } from "./home-events.js";
 import { describeVisitor } from "./home-vision.js";
 import { inRange as receiptsInRange, loadLedger as loadReceipts, toCsv as receiptsCsv } from "./receipts.js";
-import { openPreview, closePreview, reloadPreview, previewState, serveViewportFile } from "./preview.js";
+import { openPreview, closePreview, reloadPreview, previewState, SERVED_ROUTE, serveViewportFile } from "./preview.js";
 import fs from "node:fs";
 import { collapseHome, isSensitivePath } from "./paths.js";
 import { listKeys, setKey, deleteKey, checkKey } from "./keys.js";
@@ -192,19 +194,26 @@ app.get(IDENTITY_PATH, identityRoute(VERSION));
 // A HUD page is given only to a browser that holds a session or brings the
 // one-time key (admitToHud in auth.ts says why). The session's cookie is what
 // EventSource, which cannot set headers, authenticates with afterwards.
+/**
+ * One of the HUD's own pages. Named from its folder, never by full path:
+ * Express 5 answers 404 for a full path with a dot-folder anywhere in it, and
+ * an AppImage runs from /tmp/.mount_… (src/server-boot.test.ts).
+ */
+const sendPage = (res: express.Response, page: string) => res.sendFile(page, { root: path.join(ROOT, "public") });
+
 app.get(["/board", "/board.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "board.html"));
+  sendPage(res, "board.html");
 });
 
 app.get(["/docs", "/docs.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "docs.html"));
+  sendPage(res, "docs.html");
 });
 
 app.get(["/keys", "/keys.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "keys.html"));
+  sendPage(res, "keys.html");
 });
 
 // X sends the browser back here after Connect X (src/x-oauth.ts). Outside the
@@ -238,7 +247,7 @@ app.get(X_CALLBACK_PATH, async (req, res) => {
 
 app.get(["/welcome", "/welcome.html"], (req, res) => {
   if (!admitToHud(req, res)) return;
-  res.sendFile(path.join(ROOT, "public", "welcome.html"));
+  sendPage(res, "welcome.html");
 });
 
 app.get(["/", "/index.html"], (req, res) => {
@@ -246,7 +255,7 @@ app.get(["/", "/index.html"], (req, res) => {
   // With no brain able to run, the HUD would only answer "no key". Send a new
   // owner to the page that fixes that; ?hud opens the HUD regardless.
   if (setupNeeded() && req.query.hud === undefined) return res.redirect(302, "/welcome");
-  res.sendFile(path.join(ROOT, "public", "index.html"));
+  sendPage(res, "index.html");
 });
 
 // The static assets are the same files any visitor to the page would fetch;
@@ -341,6 +350,7 @@ const approvals = createApprovals({
   },
   timeoutMs: () => config.commandPolicy.approvalTimeoutMs,
   grantForTask,
+  onSettled: (summary, approved, by) => actionRecord.append({ kind: "card", name: summary, what: "", outcome: approved ? "approved" : "denied", by }),
 });
 
 /** A phone line may answer only real cards; practice ones never left the HUD. */
@@ -861,6 +871,18 @@ app.post("/api/reset", (_req, res) => {
   res.json({ ok: true });
 });
 
+/** Conversations set aside by RESET, and opening one again. The one in hand is set aside first, never lost. */
+app.get("/api/conversations", (_req, res) => {
+  res.json(redactDeep({ conversations: listPastConversations() }));
+});
+
+app.post("/api/conversations/open", (req, res) => {
+  learn.operatorTurn();
+  if (turnInFlight().busy) return res.status(409).json({ error: "He is in the middle of something. Let him finish, or press STOP, then open it." });
+  if (!openPastConversation(String(req.body?.id ?? ""))) return res.status(404).json({ error: "That conversation could not be opened." });
+  res.json({ ok: true });
+});
+
 // ---------------------------------------------------------------------------
 // The Desk — local documents, shared ground between the operator and the claw.
 //
@@ -1113,13 +1135,44 @@ app.get("/api/status", async (_req, res) => {
 });
 
 /**
+ * The change view, and its UNDO. The operator's own hand on their own files,
+ * so no card; src/undo.ts refuses anything that would lose later work.
+ */
+app.get("/api/changes", (_req, res) => {
+  const seen = new Set<string>();
+  const changes = [];
+  // Comparing forty rewritten files took 3.6 s, with everything else waiting.
+  const until = Date.now() + 300;
+  for (const e of undoStore.list()) {
+    if (seen.has(e.path)) continue; // the view has one row per file: its latest
+    seen.add(e.path);
+    if (seen.size > 40) break;
+    const before = undoStore.before(e.id);
+    let now: Buffer | null = null;
+    try { now = fs.readFileSync(e.path); } catch { /* gone: the diff says so */ }
+    const text = !before?.includes(0) && !now?.includes(0);
+    const d = Date.now() > until ? { diff: "(not worked out again after the reload; UNDO still works)", added: 0, removed: 0 } : text ? makeDiff(before?.toString("utf-8") ?? "", now?.toString("utf-8") ?? "") : { diff: "(not text)", added: 0, removed: 0 };
+    changes.push({ path: e.path, name: path.basename(e.path), action: e.before === null ? "write" : "edit", at: e.at, bytes: now?.length ?? 0, ...d, undoId: e.id });
+  }
+  res.json(redactDeep({ changes }));
+});
+
+app.post("/api/undo", (req, res) => {
+  const id = String(req.body?.id ?? "");
+  const out = undoStore.undo(id);
+  if (!out.ok) return res.status(409).json({ error: out.message });
+  broadcast("file_undone", { id, path: out.path, message: out.message, redo: out.redo });
+  res.json({ ok: true, message: out.message });
+});
+
+/**
  * Read-only static serving for the viewport — only directories the preview
  * tool explicitly registered, loopback-only like everything else, no auth
  * because the viewport iframe cannot send headers. Traversal is walled, the
  * sensitive-path denylist applies file by file, and every answer is boxed
  * out of the HUD's origin (serveViewportFile in preview.ts says why).
  */
-app.get("/served/:token/*", serveViewportFile);
+app.get(SERVED_ROUTE, serveViewportFile);
 
 app.post("/api/preview", (req, res) => {
   const action = String(req.body?.action ?? "open");
@@ -1159,15 +1212,26 @@ app.get("/api/skills", (_req, res) => {
 
 app.get("/api/skills/:name", (req, res) => {
   const name = String(req.params.name ?? "").trim();
-  const known = listSkills().find((s) => s.name === name || s.dir === name);
+  // The HUD asks for a held one by its folder; everything else by name.
+  const held = req.query.held === "1" ? heldSkill(name) : null;
+  const all = listSkills();
+  const known = held ? all.find((s) => s.dir === name) : all.find((s) => !s.held && s.name === name) ?? all.find((s) => s.name === name || s.dir === name);
   if (!known) return res.status(404).json({ error: `No skill named "${name}"` });
   res.json({
     name: known.name,
     label: known.label,
     category: known.category,
     description: known.description,
-    body: readSkill(known.name),
+    ...(held ? { held: held.why, hash: held.hash, body: held.text } : { body: readSkill(known.name) }),
   });
+});
+
+/** The operator has read a held skill and wants it. The hash says which words they read. */
+app.post("/api/skills/:dir/accept", (req, res) => {
+  if (!acceptHeldSkill(String(req.params.dir ?? ""), String(req.body?.hash ?? ""))) {
+    return res.status(409).json({ error: "That skill has changed since you opened it, or is no longer held. Open it again." });
+  }
+  res.json({ ok: true, skills: skillCatalog() });
 });
 
 app.post("/api/mcp", async (req, res) => {
@@ -1363,7 +1427,11 @@ app.post("/api/voice/sample", async (req, res) => {
 
 // --- Boot -------------------------------------------------------------------
 const { port, host } = config.server;
-const httpServer = app.listen(port, host, async () => {
+const httpServer = app.listen(port, host, async (failed?: Error) => {
+  // Express 5 calls this for a failed listen as well. The error handler below
+  // deals with that; carrying on here would do exactly what the next comment
+  // warns of, and write a new key over the running claw's.
+  if (failed) return;
   // A fresh key for this run, written where the launcher and `npm run hud`
   // read it. First thing once the port is ours: it used to be written after
   // the voice, ears and connectors had been looked for, which can take longer

@@ -111,17 +111,26 @@ const SENSITIVE_PREFIXES = [
   // Which connector tool descriptions the operator approved (mcp-pins.ts). Not
   // a secret, but rewriting it would release a changed description unseen.
   path.join(DATA_DIR, "mcp-pins.json"),
+  // The same for skills the operator accepted after they were held (skill-check.ts).
+  path.join(DATA_DIR, "skill-accepts.json"),
   // The key that lets a browser into the HUD, and the sessions it has made
   // (auth.ts). Read by the claw's own tools, the key is the operator's seat.
   path.join(DATA_DIR, "hud-key"),
   path.join(DATA_DIR, "hud-sessions.json"),
   path.join(DATA_DIR, "history.json"),
+  // Past conversations, which hold everything the live one did.
+  path.join(DATA_DIR, "history-archive"),
+  // The record of what he did (actions.ts): not his to read past or to tidy.
+  path.join(DATA_DIR, "actions"),
   path.join(DATA_DIR, "memory.json"),
   path.join(DATA_DIR, "remote-jobs.json"),
   // Foreman transcripts and records: every line Claude Code streamed, and the
   // brief. Redacted on the way in, and still not for read_file to hand out
   // unfenced — code_job_report is the fenced way to read them.
   path.join(DATA_DIR, "foreman", "jobs"),
+  // Copies of files as they were before the claw wrote them (undo.ts). Whatever
+  // was in them is in here, and only an undo has any business with it.
+  path.join(DATA_DIR, "undo"),
   path.join(ROOT, ".env"),
   // An installed claw keeps its keys in the per-user folder (src/home-root.ts).
   path.join(HOME_ROOT, ".env"),

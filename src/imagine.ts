@@ -18,6 +18,27 @@ import { HOME_ROOT } from "./config.js";
 
 export const IMAGE_MODEL = "gemini-2.5-flash-image";
 
+/**
+ * Google shuts IMAGE_MODEL down on 15 March 2027 and names this one after it.
+ * It is documented on a newer endpoint with another shape, and is not on the
+ * free plan, so it is used only once the old one is gone: from that day, or
+ * sooner if Google answers 404. Shapes from Google's docs, 23 Dec 2026; not
+ * yet run on a live key.
+ */
+export const NEXT_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
+export const IMAGE_MODEL_ENDS = "2027-03-15";
+
+export function nextImageRequest(prompt: string, apiKey: string): { url: string; init: RequestInit } {
+  return {
+    url: "https://generativelanguage.googleapis.com/v1beta/interactions",
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey, "Api-Revision": "2026-05-20" },
+      body: JSON.stringify({ model: NEXT_IMAGE_MODEL, input: prompt, response_format: { type: "image", mime_type: "image/png" } }),
+    },
+  };
+}
+
 export function buildImageRequest(prompt: string): object {
   return {
     contents: [{ parts: [{ text: prompt }] }],
@@ -31,6 +52,11 @@ export function imageEndpoint(model: string = IMAGE_MODEL): string {
 
 /** Pull the first inline image out of a generateContent response. */
 export function parseImageResponse(body: any): { base64: string; mime: string } | null {
+  for (const step of Array.isArray(body?.steps) ? body.steps : []) {
+    for (const c of Array.isArray(step?.content) ? step.content : []) {
+      if (c?.type === "image" && c.data) return { base64: String(c.data), mime: String(c.mime_type ?? "image/png") };
+    }
+  }
   const parts = body?.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts)) return null;
   for (const p of parts) {
@@ -68,12 +94,18 @@ export async function generateImage(
     };
   }
   const doFetch = deps.fetchFn ?? fetch;
-  const res = await doFetch(imageEndpoint(), {
+  const useNext = () => {
+    const { url, init } = nextImageRequest(prompt, apiKey);
+    return doFetch(url, { ...init, signal: AbortSignal.timeout(120_000) });
+  };
+  const ended = (deps.now ?? new Date()).toISOString().slice(0, 10) >= IMAGE_MODEL_ENDS;
+  let res = ended ? await useNext() : await doFetch(imageEndpoint(), {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify(buildImageRequest(prompt)),
     signal: AbortSignal.timeout(120_000),
   });
+  if (!ended && res.status === 404) res = await useNext();
   if (!res.ok) {
     const text = (await res.text()).slice(0, 200);
     return { ok: false, message: `Google's image endpoint answered HTTP ${res.status}: ${text}` };

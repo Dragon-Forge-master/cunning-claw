@@ -84,3 +84,25 @@ test("an HTTP error and a safety refusal both come back as words, not throws", a
   assert.equal(r2.ok, false);
   assert.match(r2.message, /no image/);
 });
+
+test("pictures move to Google's next image model on the day the old one ends, or when it answers 404", async () => {
+  const { generateImage, NEXT_IMAGE_MODEL } = await import("./imagine.js");
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "claw-img-"));
+  const next = { steps: [{ type: "model_output", content: [{ type: "image", mime_type: "image/png", data: Buffer.from("PNG").toString("base64") }] }] };
+  const run = async (now: string, first = 200) => {
+    const asked: string[] = [];
+    const fetchFn = (async (url: string, init: any) => {
+      asked.push(url.endsWith("/interactions") ? JSON.parse(init.body).model : "old");
+      if (asked.at(-1) === "old" && first === 404) return new Response("gone", { status: 404 });
+      return new Response(JSON.stringify(asked.at(-1) === "old" ? { candidates: [{ content: { parts: [{ inlineData: { data: "UE5H", mimeType: "image/png" } }] } }] } : next));
+    }) as unknown as typeof fetch;
+    const out = await generateImage("a dragon", { fetchFn, apiKey: "synthetic", outDir, now: new Date(now) });
+    assert.equal(out.ok, true, out.message);
+    assert.equal(fs.readFileSync(out.file!, "utf-8"), "PNG");
+    return asked;
+  };
+  assert.deepEqual(await run("2027-03-14T12:00:00Z"), ["old"]);
+  assert.deepEqual(await run("2027-03-15T00:00:00Z"), [NEXT_IMAGE_MODEL]);
+  assert.deepEqual(await run("2027-01-01T00:00:00Z", 404), ["old", NEXT_IMAGE_MODEL]);
+});

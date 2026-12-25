@@ -1,13 +1,13 @@
 # Field map — Cunning Claw-class systems
 
-Last survey: **24 November 2026** (first: 24 August; previous: 29 September). This is a living brief for the Dragon Forge CUNNING CLAW, not a Wikipedia of every GitHub repo named Cunning Claw.
+Last survey: **23 December 2026** (first: 24 August; previous: 24 November). This is a living brief for the Dragon Forge CUNNING CLAW, not a Wikipedia of every GitHub repo named Cunning Claw.
 
 There are hundreds of student butler-assistant clones (the Iron-Man-inspired kind). Almost none of them are assistants. The field that actually matters in 2026 is small:
 
 | System | Role | What we take | What we refuse |
 | --- | --- | --- | --- |
 | **OpenClaw** | Always-on daemon in your chats; by September the giant of the field, with dozens of channels, phone apps and a marketplace | `SOUL.md` / `HEARTBEAT.md` / skills folders; quiet heartbeat; named brains with a cheap heartbeat model and a fallback chain | Internet-exposed gateways, plugin sprawl, token furnaces, sub-agent org charts. We do not chase its reach; we win on trust |
-| **Hermes Agent** (Nous) | Self-improving runtime | `agentskills.io` SKILL.md, skills from experience, MEMORY/USER files; skills that improve with use, taken 29 Sept as approved per-machine skill lessons | Framework-not-product. No HUD, no machine soul. Silent rewrites of instructions |
+| **Hermes Agent** (Nous) | Self-improving runtime | `agentskills.io` SKILL.md, skills from experience, MEMORY/USER files; skills that improve with use, taken 29 Sept as approved per-machine skill lessons | Silent rewrites of instructions |
 | **Open Interpreter** | Supervised local code | Approval before shell | Not persistent. Not this |
 | **Stanford OpenClaw** | On-device research stack | Local-first, cost as a metric | Research scaffolding |
 | **Community daemon + sidecar projects** | Daemon + sidecars | Always-on, authority gates | Multi-agent org charts too early |
@@ -19,6 +19,46 @@ There are hundreds of student butler-assistant clones (the Iron-Man-inspired kin
 | **Jan / LocalAI** | Local models | BYO brain later | Chat UIs and inference servers |
 | **Python butler-assistant toys** | Cultural memory | Voice, presence, the name | Wikipedia-and-weather demos |
 | **Earlier internal prototypes** | Our own lineage | Local-first, Welsh doctrine, allowlisted HTTP | Do not dissolve the butler into the distro |
+
+## What changed, 24 November to 23 December 2026
+
+Read from each project's own GitHub page on 23 December, plus a directory that ranks 50 of them
+(shelldex.com). **Nothing here was installed or run**, and a feature a page does not mention may
+still exist. It is not every project on GitHub; nobody can index that.
+
+- **Approvals are no longer ours alone.** Hermes now shows the real recipient on the card and what
+  the sandbox can reach. QwenPaw, ZeroClaw and OpenHuman all gate risky actions. The pitch has to be
+  *how* ours work, not that we have them.
+- **OpenClaw's gap has not moved:** its README still says tools run on the host unless the owner
+  configures a sandbox.
+- **Security is now a selling point** for a whole group: IronClaw, NanoClaw, ZeroClaw, QwenPaw.
+
+### What they had and we did not
+
+Each was checked against our source on 23 December. Six of the eight were built that evening.
+
+| Gap | Who has it | Where we are |
+| --- | --- | --- |
+| **Undo for files** | Agent Zero, Moltis (its own skills and memory) | **Built.** Every write by his file tools (`src/undo.ts`). Not what a shell command did |
+| **Web search out of the box** | OpenHuman, NanoClaw, QwenPaw, AionUi | **Built** (`src/search.ts`), from the providers' documentation; not yet run on a live key |
+| **A calendar** | Moltis, OpenJarvis | **Built, reading only** (`src/calendar.ts`). Moltis runs a calendar server; ours cannot add an event |
+| **Checking a skill before it is armed** | QwenPaw | **Built** (`src/skill-check.ts`): its words. Scripts that come with a skill are not read |
+| **Separate conversations** | OpenClaw, AionUi, Agent Zero, Moltis | **Partly.** Past ones open again; still one at a time |
+| **Tamper-evident record of actions** | ZeroClaw | **Built** (`src/actions.ts`): it shows an edit, and cannot prevent one |
+| **Work started by an event** | ZeroClaw, IronClaw, OpenHuman | Home Assistant events and the clock only |
+| **Live two-way voice** | OpenClaw, OpenHuman | Push-to-talk and LIVE, in turns. The wake word still needs the browser's ears |
+
+### What we have that their pages do not mention
+
+A conversation that has read a stranger's words is held to a trusted brain. A phone approval needs a
+fresh fingerprint tied to that one card. A connector that changes what a tool says it does is held.
+Marketing email is checked against a consent register in code. A course teaches the owner to use it
+safely. These are the lines to lead with, after checking each rival again on the day.
+
+### Still refused
+
+Dozens of chat channels, teams of sub-agents, a mode that switches approvals off, and recording the
+screen all day.
 
 ## What changed, 29 September to 24 November 2026
 

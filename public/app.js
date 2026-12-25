@@ -1436,8 +1436,61 @@ function renderDiff(change) {
     pre.appendChild(span);
   }
   pane.innerHTML = "";
+  if (change.undoId || change.undone) pane.appendChild(undoBar(change));
   pane.appendChild(pre);
 }
+
+/** UNDO above the diff. What the server says stays on the bar, a refusal included. */
+function undoBar(change) {
+  const bar = document.createElement("div");
+  bar.className = "undo-bar";
+  const said = document.createElement("span");
+  said.textContent = change.undone || "";
+  if (change.undoId) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ctl undo-btn";
+    b.textContent = change.undone ? "REDO" : "UNDO";
+    b.title = change.undone ? "Put his version back" : "Put this file back as it was before this change";
+    b.onclick = async () => {
+      b.disabled = true;
+      said.textContent = "…";
+      try {
+        const res = await fetch("/api/undo", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: change.undoId }),
+        });
+        // On success the file_undone event redraws this bar.
+        if (!res.ok) { said.textContent = (await res.json()).error || "That did not work."; b.disabled = false; }
+      } catch {
+        said.textContent = "He could not be reached, so nothing was undone.";
+        b.disabled = false;
+      }
+    };
+    bar.append(b);
+  }
+  bar.append(said);
+  return bar;
+}
+
+es.addEventListener("file_undone", (e) => {
+  const { id, path, message, redo } = sseData(e);
+  // By the change's own id: a file reached through a link has two paths, and
+  // on a Mac everything under /tmp does.
+  const change = fileChanges.find((c) => c.undoId === id) || fileChanges.find((c) => c.path === path);
+  addChip(`↶ ${message}`);
+  if (!change) return;
+  // An undo of an undo is his version again, so the button goes back to UNDO.
+  change.undone = change.undone ? "" : message;
+  change.undoId = redo;
+  renderFileList();
+  if (selectedFile === change.path) renderDiff(change);
+});
+
+// A reload used to empty this view; the changes that can still be undone come back with it.
+fetch("/api/changes").then((r) => (r.ok ? r.json() : null)).then((s) => {
+  for (const c of s?.changes ?? []) if (!fileChanges.some((f) => f.path === c.path)) fileChanges.push(c);
+  renderFileList();
+}).catch(() => { /* the view fills as he works */ });
 
 es.addEventListener("file_change", (e) => {
   const change = sseData(e);
@@ -1737,6 +1790,7 @@ function renderSkillsList() {
     title.textContent = g.label;
     wrap.appendChild(title);
     for (const s of g.items) {
+      if (s.held) { wrap.appendChild(heldSkillCard(s)); continue; }
       const card = document.createElement("button");
       card.type = "button";
       card.className = "skill-card" + (armedSkills.includes(s.name) ? " armed" : "");
@@ -1779,13 +1833,63 @@ function renderSkillsList() {
   }
 }
 
+/**
+ * A skill held for its wording (src/skill-check.ts). It cannot be armed. It is
+ * read here first, all of it, and ACCEPT appears only once it has been opened.
+ */
+function heldSkillCard(s) {
+  const card = document.createElement("div");
+  card.className = "skill-card held";
+  card.dataset.dir = s.dir;
+  const lab = document.createElement("span");
+  lab.className = "sk-label";
+  lab.textContent = `${s.label} — held (folder ${s.dir})`;
+  const why = document.createElement("span");
+  why.className = "sk-desc";
+  why.textContent = `He has not been shown this skill, because ${s.held.join("; and ")}. Read it before you let him have it.`;
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "ctl";
+  open.textContent = "READ IT";
+  const said = document.createElement("span");
+  said.className = "sk-desc";
+  open.onclick = async () => {
+    said.textContent = "";
+    try {
+      const res = await fetch(`/api/skills/${encodeURIComponent(s.dir)}?held=1`);
+      const d = await res.json();
+      if (!res.ok || !d.hash) { loadSkills(); return; }
+      const body = document.createElement("div");
+      body.className = "sk-more sk-all";
+      body.textContent = d.body;
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.className = "ctl";
+      accept.textContent = "ACCEPT THESE WORDS";
+      accept.onclick = async () => {
+        accept.disabled = true;
+        const r = await fetch(`/api/skills/${encodeURIComponent(s.dir)}/accept`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hash: d.hash }),
+        }).catch(() => null);
+        if (r?.ok) { loadSkills(); return; }
+        said.textContent = r ? (await r.json()).error : "He could not be reached.";
+        accept.disabled = false;
+      };
+      card.querySelector(".sk-more")?.remove();
+      open.replaceWith(body, accept);
+    } catch { said.textContent = "He could not be reached."; }
+  };
+  card.append(lab, why, open, said);
+  return card;
+}
+
 async function loadSkills() {
   try {
     const res = await fetch("/api/skills");
     if (!res.ok) return;
     const data = await res.json();
     skillCatalog = Array.isArray(data.skills) ? data.skills : [];
-    armedSkills = armedSkills.filter((n) => skillCatalog.some((s) => s.name === n));
+    armedSkills = armedSkills.filter((n) => skillCatalog.some((s) => s.name === n && !s.held));
     saveArmed();
     renderArmedRow();
     if ($("skills-overlay") && !$("skills-overlay").hidden) renderSkillsList();
@@ -2353,8 +2457,45 @@ $("stop-btn")?.addEventListener("click", async () => {
 $("reset-btn").addEventListener("click", async () => {
   await fetch("/api/reset", { method: "POST" });
   chatLog.innerHTML = "";
-  addMsg("system", "Conversation cleared.");
+  addMsg("system", "Conversation set aside. PAST opens it again.");
 });
+
+// Conversations set aside by RESET (src/conversations.ts).
+async function showPast() {
+  const list = $("past-list");
+  list.innerHTML = "";
+  $("past-said").textContent = "";
+  let past = [];
+  try { past = (await (await fetch("/api/conversations")).json()).conversations || []; }
+  catch { $("past-said").textContent = "He could not be reached."; return; }
+  if (!past.length) { $("past-said").textContent = "Nothing here yet. RESET puts the conversation you are in here."; return; }
+  for (const c of past) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "skill-card";
+    const title = document.createElement("span");
+    title.className = "sk-label";
+    title.textContent = c.title;
+    const when = document.createElement("span");
+    when.className = "sk-desc";
+    when.textContent = `${new Date(c.at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${c.messages} message${c.messages === 1 ? "" : "s"}`;
+    row.append(title, when);
+    row.onclick = async () => {
+      row.disabled = true;
+      const r = await fetch("/api/conversations/open", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: c.id }),
+      }).catch(() => null);
+      if (r?.ok) { $("past-overlay").hidden = true; await paintHistory(); return; }
+      $("past-said").textContent = r ? (await r.json()).error : "He could not be reached.";
+      row.disabled = false;
+    };
+    list.appendChild(row);
+  }
+}
+$("past-toggle").addEventListener("click", () => { $("past-overlay").hidden = false; showPast(); });
+$("past-close").addEventListener("click", () => { $("past-overlay").hidden = true; });
+$("past-overlay").addEventListener("click", (e) => { if (e.target === $("past-overlay")) $("past-overlay").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("past-overlay").hidden = true; });
 
 // ---------------------------------------------------------------------------
 // In-HUD viewport (Claude Code-style preview pane)
@@ -2548,6 +2689,14 @@ async function pollStatus() {
 pollStatus();
 setInterval(pollStatus, 5000);
 
+async function paintHistory() {
+  try {
+    const history = await (await fetch("/api/history")).json();
+    chatLog.innerHTML = "";
+    for (const m of history) addMsg(m.role === "user" ? "user" : "cunningclaw", m.text);
+  } catch { /* fresh start */ }
+}
+// On load nothing is cleared: a line shown while the page was opening stays.
 (async () => {
   try {
     const history = await (await fetch("/api/history")).json();

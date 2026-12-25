@@ -1,5 +1,6 @@
+import { thinkingFor } from "./claude-call.js";
 import { config } from "./config.js";
-import { brainKeyEnv, defaultBrainId, getBrain, isLocalEndpoint, openAiEndpoint, type BrainSpec } from "./brain.js";
+import { brainKeyEnv, capName, defaultBrainId, getBrain, isLocalEndpoint, openAiEndpoint, type BrainSpec } from "./brain.js";
 
 /**
  * The visitor caption: one generic line about a doorbell still, and only when
@@ -85,7 +86,7 @@ export function visionRequest(
         headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), "Content-Type": "application/json" },
         body: JSON.stringify({
           model: ep.model,
-          max_tokens: ask.maxTokens,
+          [capName(ep.baseUrl)]: ask.maxTokens,
           messages: [
             { role: "system", content: ask.system },
             {
@@ -102,6 +103,7 @@ export function visionRequest(
   }
   const key = env[brainKeyEnv(spec)]?.trim();
   if (!key) throw new Error(`no ${brainKeyEnv(spec)} for the vision brain ${spec.id}`);
+  const thinks = !!thinkingFor(spec.model, "low").params.thinking;
   return {
     url: "https://api.anthropic.com/v1/messages",
     init: {
@@ -109,7 +111,10 @@ export function visionRequest(
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
       body: JSON.stringify({
         model: spec.model,
-        max_tokens: ask.maxTokens,
+        // Room for thinking, which current models do unasked and which counts
+        // towards the cap: 80 tokens could go on it and leave no caption.
+        max_tokens: ask.maxTokens + (thinks ? 1500 : 0),
+        ...(thinks ? { output_config: { effort: "low" } } : {}),
         system: ask.system,
         messages: [{
           role: "user",

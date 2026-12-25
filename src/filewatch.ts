@@ -20,6 +20,8 @@ export interface FileChange {
   diff: string;
   added: number;
   removed: number;
+  /** Names the kept copy (src/undo.ts); absent when there is nothing to put back. */
+  undoId?: string;
 }
 
 const MAX_CHANGES = 40;
@@ -160,7 +162,8 @@ export function record(
   const change: FileChange = {
     path: filePath,
     name: path.basename(filePath),
-    action: isNew ? "write" : action,
+    // "write" is what the HUD labels "new"; a whole file written over is a change to one.
+    action: isNew ? "write" : action === "write" ? "edit" : action,
     at: new Date().toISOString(),
     bytes,
     diff,
