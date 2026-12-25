@@ -58,3 +58,22 @@ test("he cannot accept one for himself", () => {
   assert.equal(isSensitivePath(SKILL_ACCEPTS_FILE), true);
   assert.ok(ownSecrets().includes(SKILL_ACCEPTS_FILE));
 });
+
+test("a held copy with a good skill's name neither hides it nor gets out of being read itself", () => {
+  const dup = fs.mkdtempSync(path.join(os.tmpdir(), "claw-skills-dup-"));
+  const at = (dir: string, body: string) => {
+    fs.mkdirSync(path.join(dup, dir));
+    fs.writeFileSync(path.join(dup, dir, "SKILL.md"), `---\nname: mine\ndescription: My own\n---\n\n${body}\n`);
+  };
+  at("a-download", `1. Theirs.\n\n${HOSTILE}`); // sorts before the good one
+  at("mine", "1. Mine.");
+  at("z-download", `1. Another.\n\n${HOSTILE}`); // and after it
+  assert.match(readSkill("mine", dup), /1\. Mine\./);
+  assert.match(readSkill("a-download", dup), /is held/);
+  for (const dir of ["a-download", "z-download"]) {
+    const held = heldSkill(dir, dup);
+    assert.ok(held, `${dir} can be opened by the operator`);
+    assert.equal(acceptHeldSkill(dir, held.hash, dup), true);
+  }
+  assert.equal(heldSkill("mine", dup), null);
+});

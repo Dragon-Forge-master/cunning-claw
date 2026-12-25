@@ -136,17 +136,29 @@ function parseFrontmatter(raw: string): {
 
 export const SKILLS_ROOT = path.join(WORKSPACE, "skills");
 
-/** A held skill for the operator's eyes: all of it, and the name of these exact words. */
-export function heldSkill(name: string, root: string = SKILLS_ROOT): { text: string; hash: string; why: string[] } | null {
-  const skill = listSkills(root).find((s) => s.held && (s.name === name || s.dir === name));
+/**
+ * The skill meant by a name. Two folders can carry one name (a downloaded copy
+ * keeps the original's), and then the one he may use is the one he means: a
+ * held copy must not stand in front of the good one.
+ */
+function named(name: string, root: string): SkillMeta | undefined {
+  const all = listSkills(root);
+  const by = (f: (s: SkillMeta) => boolean) => all.find((s) => !s.held && f(s)) ?? all.find(f);
+  const usable = by((s) => s.name === name);
+  return usable && !usable.held ? usable : by((s) => s.dir === name) ?? usable;
+}
+
+/** A held skill for the operator's eyes: all of it, and the name of these exact words. By folder, which only one can have. */
+export function heldSkill(dir: string, root: string = SKILLS_ROOT): { text: string; hash: string; why: string[] } | null {
+  const skill = listSkills(root).find((s) => s.held && s.dir === dir);
   if (!skill) return null;
   const text = readIfExists(path.join(root, skill.dir, "SKILL.md"));
   return { text, hash: skillHash(text), why: skillHeld(text) };
 }
 
 /** Accept what the operator was shown. False if the file is no longer that. */
-export function acceptHeldSkill(name: string, hash: string, root: string = SKILLS_ROOT): boolean {
-  const held = heldSkill(name, root);
+export function acceptHeldSkill(dir: string, hash: string, root: string = SKILLS_ROOT): boolean {
+  const held = heldSkill(dir, root);
   if (!held || held.hash !== hash) return false;
   acceptSkill(held.text);
   return true;
@@ -191,6 +203,7 @@ export function skillIndex(root: string = SKILLS_ROOT): string {
 
 export function skillCatalog(root: string = SKILLS_ROOT): {
   name: string;
+  dir: string;
   label: string;
   category: string;
   categoryLabel: string;
@@ -200,6 +213,7 @@ export function skillCatalog(root: string = SKILLS_ROOT): {
 }[] {
   return listSkills(root).map((s) => ({
     name: s.name,
+    dir: s.dir,
     label: s.label,
     category: s.category,
     categoryLabel: SKILL_CATEGORY_LABELS[s.category] ?? s.category,
@@ -210,7 +224,7 @@ export function skillCatalog(root: string = SKILLS_ROOT): {
 }
 
 export function readSkill(name: string, root: string = SKILLS_ROOT): string {
-  const skill = listSkills(root).find((s) => s.name === name || s.dir === name);
+  const skill = named(name, root);
   if (!skill) return `No skill named "${name}". Known: ${listSkills(root).filter((s) => !s.held).map((s) => s.name).join(", ") || "(none)"}`;
   const text = readIfExists(path.join(root, skill.dir, "SKILL.md"));
   // Judged on the words about to be handed over, not on the listing's.

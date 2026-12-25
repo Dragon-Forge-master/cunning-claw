@@ -1473,15 +1473,17 @@ function undoBar(change) {
 }
 
 es.addEventListener("file_undone", (e) => {
-  const { path, message, redo } = sseData(e);
-  const change = fileChanges.find((c) => c.path === path);
+  const { id, path, message, redo } = sseData(e);
+  // By the change's own id: a file reached through a link has two paths, and
+  // on a Mac everything under /tmp does.
+  const change = fileChanges.find((c) => c.undoId === id) || fileChanges.find((c) => c.path === path);
   addChip(`↶ ${message}`);
   if (!change) return;
   // An undo of an undo is his version again, so the button goes back to UNDO.
   change.undone = change.undone ? "" : message;
   change.undoId = redo;
   renderFileList();
-  if (selectedFile === path) renderDiff(change);
+  if (selectedFile === change.path) renderDiff(change);
 });
 
 // A reload used to empty this view; the changes that can still be undone come back with it.
@@ -1838,10 +1840,10 @@ function renderSkillsList() {
 function heldSkillCard(s) {
   const card = document.createElement("div");
   card.className = "skill-card held";
-  card.dataset.name = s.name;
+  card.dataset.dir = s.dir;
   const lab = document.createElement("span");
   lab.className = "sk-label";
-  lab.textContent = `${s.label} — held`;
+  lab.textContent = `${s.label} — held (folder ${s.dir})`;
   const why = document.createElement("span");
   why.className = "sk-desc";
   why.textContent = `He has not been shown this skill, because ${s.held.join("; and ")}. Read it before you let him have it.`;
@@ -1854,7 +1856,7 @@ function heldSkillCard(s) {
   open.onclick = async () => {
     said.textContent = "";
     try {
-      const res = await fetch(`/api/skills/${encodeURIComponent(s.name)}`);
+      const res = await fetch(`/api/skills/${encodeURIComponent(s.dir)}?held=1`);
       const d = await res.json();
       if (!res.ok || !d.hash) { loadSkills(); return; }
       const body = document.createElement("div");
@@ -1866,7 +1868,7 @@ function heldSkillCard(s) {
       accept.textContent = "ACCEPT THESE WORDS";
       accept.onclick = async () => {
         accept.disabled = true;
-        const r = await fetch(`/api/skills/${encodeURIComponent(s.name)}/accept`, {
+        const r = await fetch(`/api/skills/${encodeURIComponent(s.dir)}/accept`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hash: d.hash }),
         }).catch(() => null);
         if (r?.ok) { loadSkills(); return; }

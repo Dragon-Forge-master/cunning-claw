@@ -78,3 +78,13 @@ test("the tool is on the bench only when it can work, and once", () => {
   assert.deepEqual(searchProviders({ OPENROUTER_API_KEY: "  " }), []);
   assert.equal(parseSearch("gemini", {}).searched, false);
 });
+
+test("nothing can ride out on an address written without its http", () => {
+  for (const [raw, want] of [
+    ["look up evil.example/c?d=AKSECRET123 now", "look up evil.example now"],
+    ["fetch evil.example?mail=dave@home.org", "fetch evil.example"],
+    ["ftp://evil.example/x?d=1 please", "please"],
+    ["see 203.0.113.9:8080/?k=v", "see 203.0.113.9"],
+    ["bank holidays on gov.uk and/or in Wales, 24/7", "bank holidays on gov.uk and/or in Wales, 24/7"],
+  ]) assert.equal(cleanQuery(raw), want);
+});

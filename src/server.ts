@@ -1141,6 +1141,8 @@ app.get("/api/status", async (_req, res) => {
 app.get("/api/changes", (_req, res) => {
   const seen = new Set<string>();
   const changes = [];
+  // Comparing forty rewritten files took 3.6 s, with everything else waiting.
+  const until = Date.now() + 300;
   for (const e of undoStore.list()) {
     if (seen.has(e.path)) continue; // the view has one row per file: its latest
     seen.add(e.path);
@@ -1149,16 +1151,17 @@ app.get("/api/changes", (_req, res) => {
     let now: Buffer | null = null;
     try { now = fs.readFileSync(e.path); } catch { /* gone: the diff says so */ }
     const text = !before?.includes(0) && !now?.includes(0);
-    const d = text ? makeDiff(before?.toString("utf-8") ?? "", now?.toString("utf-8") ?? "") : { diff: "(not text)", added: 0, removed: 0 };
+    const d = Date.now() > until ? { diff: "(not worked out again after the reload; UNDO still works)", added: 0, removed: 0 } : text ? makeDiff(before?.toString("utf-8") ?? "", now?.toString("utf-8") ?? "") : { diff: "(not text)", added: 0, removed: 0 };
     changes.push({ path: e.path, name: path.basename(e.path), action: e.before === null ? "write" : "edit", at: e.at, bytes: now?.length ?? 0, ...d, undoId: e.id });
   }
   res.json(redactDeep({ changes }));
 });
 
 app.post("/api/undo", (req, res) => {
-  const out = undoStore.undo(String(req.body?.id ?? ""));
+  const id = String(req.body?.id ?? "");
+  const out = undoStore.undo(id);
   if (!out.ok) return res.status(409).json({ error: out.message });
-  broadcast("file_undone", { path: out.path, message: out.message, redo: out.redo });
+  broadcast("file_undone", { id, path: out.path, message: out.message, redo: out.redo });
   res.json({ ok: true, message: out.message });
 });
 
@@ -1209,9 +1212,11 @@ app.get("/api/skills", (_req, res) => {
 
 app.get("/api/skills/:name", (req, res) => {
   const name = String(req.params.name ?? "").trim();
-  const known = listSkills().find((s) => s.name === name || s.dir === name);
+  // The HUD asks for a held one by its folder; everything else by name.
+  const held = req.query.held === "1" ? heldSkill(name) : null;
+  const all = listSkills();
+  const known = held ? all.find((s) => s.dir === name) : all.find((s) => !s.held && s.name === name) ?? all.find((s) => s.name === name || s.dir === name);
   if (!known) return res.status(404).json({ error: `No skill named "${name}"` });
-  const held = known.held ? heldSkill(name) : null;
   res.json({
     name: known.name,
     label: known.label,
@@ -1222,8 +1227,8 @@ app.get("/api/skills/:name", (req, res) => {
 });
 
 /** The operator has read a held skill and wants it. The hash says which words they read. */
-app.post("/api/skills/:name/accept", (req, res) => {
-  if (!acceptHeldSkill(String(req.params.name ?? ""), String(req.body?.hash ?? ""))) {
+app.post("/api/skills/:dir/accept", (req, res) => {
+  if (!acceptHeldSkill(String(req.params.dir ?? ""), String(req.body?.hash ?? ""))) {
     return res.status(409).json({ error: "That skill has changed since you opened it, or is no longer held. Open it again." });
   }
   res.json({ ok: true, skills: skillCatalog() });

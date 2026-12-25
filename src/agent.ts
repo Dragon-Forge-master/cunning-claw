@@ -797,9 +797,13 @@ export function openPastConversation(id: string): boolean {
   if (!past) return false;
   resetHistory();
   history = past.messages;
-  saveHistory(history);
   setCarriedTaint(past.tainted);
-  past.done();
+  // The archived copy goes only once this one is on the disk. An install that
+  // keeps no history would otherwise lose the conversation at the next restart.
+  try {
+    saveHistory(history);
+    if (config.history.persist) past.done();
+  } catch { /* still in hand, and still in the archive */ }
   return true;
 }
 
@@ -1367,7 +1371,7 @@ export async function runTurn(
           // front of anything that talks to the model, and the turn alarmed.
           const answered = await executeTool(tu.name, tu.input, ctx);
           // Written by the loop, not by him. Practice is not something he did.
-          if (!practice) actionRecord.append({ kind: "tool", name: tu.name, what: describeCall(tu.input), outcome: outcomeOf(typeof answered === "string" ? answered : "") });
+          if (!practice) actionRecord.append({ kind: "tool", name: tu.name, what: describeCall(tu.input), outcome: outcomeOf(tu.name, typeof answered === "string" ? answered : "") });
           const screened = screenOutput(
             answered,
             { unfenced: isUntrustedToolCall(tu.name, tu.input) },

@@ -24,7 +24,7 @@ export const MAX_DAYS = 31;
 /** A clock reading with no zone: day number since 1970 and seconds into the day. */
 interface Wall { day: number; sec: number }
 interface When extends Wall { allDay: boolean; zone: string | null; strange?: string }
-interface Raw { uid: string; start: When; end: When | null; duration: number | null; summary: string; location: string; rule: Record<string, string> | null; except: When[]; replaces: When | null; cancelled: boolean; extraDates: When[] }
+interface Raw { uid: string; start: When; end: When | null; duration: number | null; summary: string; location: string; rule: Record<string, string> | null; except: When[]; replaces: When | null; cancelled: boolean; extraDates: When[]; garbled: boolean }
 
 export interface Entry { start: number; end: number; allDay: boolean; summary: string; location: string; calendar: string }
 export interface Reading { entries: Entry[]; warnings: string[] }
@@ -94,6 +94,8 @@ function parseWhen(l: Line, value = l.value): When | null {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(value.trim());
   if (!m) return null;
   const day = Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86_400_000;
+  // Date.UTC turns the 45th of month 13 into a day next year. It is not a date.
+  if (ymd(day).join() !== [+m[1], +m[2] - 1, +m[3]].join() || Number(m[4] ?? 0) > 23 || Number(m[5] ?? 0) > 59) return null;
   if (m[4] === undefined) return { day, sec: 0, allDay: true, zone: null };
   const sec = +m[4] * 3600 + +m[5] * 60 + +(m[6] ?? 0);
   if (m[7]) return { day, sec, allDay: false, zone: "UTC" };
@@ -110,7 +112,8 @@ function parseDuration(v: string): number | null {
   return (m[1] === "-" ? -1 : 1) * (n(2) * 7 * DAY + n(3) * DAY + n(4) * 3600 + n(5) * 60 + n(6));
 }
 
-export function parseIcs(text: string): Raw[] {
+/** `lost` is told of each event with no start that can be read: it cannot be placed on any day. */
+export function parseIcs(text: string, lost: () => void = () => {}): Raw[] {
   const lines = text.replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n");
   const out: Raw[] = [];
   let cur: Raw | null = null;
@@ -119,7 +122,7 @@ export function parseIcs(text: string): Raw[] {
     const l = parseLine(raw);
     if (!l) continue;
     if (l.name === "BEGIN" && l.value === "VEVENT") {
-      cur = { uid: "", start: { day: 0, sec: 0, allDay: false, zone: null }, end: null, duration: null, summary: "", location: "", rule: null, except: [], replaces: null, cancelled: false, extraDates: [] };
+      cur = { uid: "", start: { day: 0, sec: 0, allDay: false, zone: null }, end: null, duration: null, summary: "", location: "", rule: null, except: [], replaces: null, cancelled: false, extraDates: [], garbled: false };
       hasStart = false; inner = 0;
       continue;
     }
@@ -129,7 +132,7 @@ export function parseIcs(text: string): Raw[] {
     if (l.name === "END" && l.value !== "VEVENT") { inner--; continue; }
     if (inner > 0) continue;
     switch (l.name) {
-      case "END": if (hasStart) out.push(cur); cur = null; break;
+      case "END": if (hasStart) out.push(cur); else if (!cur.cancelled) lost(); cur = null; break;
       case "UID": cur.uid = l.value.trim(); break;
       case "DTSTART": { const w = parseWhen(l); if (w) { cur.start = w; hasStart = true; } break; }
       case "DTEND": cur.end = parseWhen(l); break;
@@ -138,8 +141,9 @@ export function parseIcs(text: string): Raw[] {
       case "LOCATION": cur.location = words(l.value); break;
       case "STATUS": cur.cancelled = /^cancelled$/i.test(l.value.trim()); break;
       case "RRULE": cur.rule = Object.fromEntries(l.value.trim().toUpperCase().split(";").map((p) => p.split("=") as [string, string])); break;
-      case "EXDATE": for (const v of l.value.split(",")) { const w = parseWhen(l, v); if (w) cur.except.push(w); } break;
-      case "RDATE": for (const v of l.value.split(",")) { const w = parseWhen(l, v); if (w) cur.extraDates.push(w); } break;
+      case "EXDATE": for (const v of l.value.split(",")) { const w = parseWhen(l, v); if (w) cur.except.push(w); else cur.garbled = true; } break;
+      case "RDATE": // A PERIOD is a start and an end; the start is the date.
+        for (const v of l.value.split(",")) { const w = parseWhen(l, v.split("/")[0]); if (w) cur.extraDates.push(w); else cur.garbled = true; } break;
       case "RECURRENCE-ID": cur.replaces = parseWhen(l); break;
     }
   }
@@ -240,7 +244,8 @@ export function repeatDays(rule: Record<string, string>, first: number, last: nu
 export function readCalendar(text: string, opts: { fromDay: number; days: number; zone: string; calendar?: string }): Reading {
   const { fromDay, days, zone } = opts;
   const winStart = instant({ day: fromDay, sec: 0 }, zone), winEnd = instant({ day: fromDay + days, sec: 0 }, zone);
-  const events = parseIcs(text);
+  let lost = 0;
+  const events = parseIcs(text, () => { lost++; });
   const entries: Entry[] = [];
   const warnings = new Set<string>();
   // An all-day event is a day on the owner's wall, wherever they are.
@@ -252,8 +257,7 @@ export function readCalendar(text: string, opts: { fromDay: number; days: number
     const span = e.end
       ? e.start.allDay ? (e.end.day - e.start.day) * DAY : Math.max(0, (ms(e.end) - ms(e.start)) / 1000)
       : e.duration ?? (e.start.allDay ? DAY : 0);
-    const add = (at: Wall): boolean => {
-      const start = ms(e.start, at);
+    const add = (at: Wall, start = ms(e.start, at)): boolean => {
       // A day is not always 24 hours long, so an all-day event ends on a day, not after so many seconds.
       const end = e.start.allDay ? instant({ day: at.day + Math.max(1, Math.round(span / DAY)), sec: 0 }, zone) : start + span * 1000;
       if (start >= winEnd || (end <= winStart && !(end === start && start >= winStart))) return false;
@@ -261,12 +265,13 @@ export function readCalendar(text: string, opts: { fromDay: number; days: number
       return true;
     };
     const strange = () => { if (e.start.strange) warnings.add(`"${e.summary}" is in a time zone I do not know (${e.start.strange}); its time is shown as written.`); };
-    if (!e.rule || e.replaces) {
+    if (e.replaces) {
       if (add(e.start)) strange();
       continue;
     }
+    if (e.garbled) warnings.add(`"${e.summary}" has a date I cannot read among its extra or skipped ones, so it may be missing here or shown by mistake.`);
     let until: number | null = null;
-    if (e.rule.UNTIL) {
+    if (e.rule?.UNTIL) {
       const u = parseWhen({ name: "UNTIL", params: {}, value: e.rule.UNTIL });
       if (u) {
         const at = u.zone === "UTC" && !e.start.allDay ? wallIn(ms(u), e.start.zone ?? zone) : u;
@@ -275,21 +280,27 @@ export function readCalendar(text: string, opts: { fromDay: number; days: number
       }
     }
     const reach = Math.ceil(span / DAY) + 2;
-    const on = repeatDays(e.rule, e.start.day, fromDay + days + 2, until);
+    // Extra dates (RDATE) can stand alone: some clinics' and schools' calendars list every date and give no rule.
+    let on = e.rule ? repeatDays(e.rule, e.start.day, fromDay + days + 2, until) : [e.start.day];
     if (!on) {
-      add(e.start);
+      on = [e.start.day];
       if (ms(e.start) < winEnd) warnings.add(`"${e.summary}" repeats by a rule I cannot read, so it may be missing here. Check it in the calendar itself.`);
-      continue;
     }
     const skip = new Set(e.except.map((x) => ms(x.allDay && !e.start.allDay ? { ...e.start, day: x.day } : x)));
-    for (const at of [...on.filter((d) => d >= fromDay - reach).map((day) => ({ day, sec: e.start.sec })), ...e.extraDates]) {
-      const start = ms(e.start, at);
-      if (skip.has(start) || replaced.has(`${e.uid}@${start}`)) continue;
-      if (add(at)) strange();
-    }
+    const seen = new Set<number>();
+    const once = (at: Wall, start: number) => {
+      if (seen.has(start) || skip.has(start) || replaced.has(`${e.uid}@${start}`)) return;
+      seen.add(start);
+      if (add(at, start)) strange();
+    };
+    for (const day of on) if (day >= fromDay - reach) once({ day, sec: e.start.sec }, ms(e.start, { day, sec: e.start.sec }));
+    // Each extra date is read in its own zone, which need not be the event's.
+    for (const x of e.extraDates) once(x, x.allDay && !e.start.allDay ? ms(e.start, { ...e.start, day: x.day }) : ms(x));
   }
   entries.sort((a, b) => a.start - b.start || Number(b.allDay) - Number(a.allDay));
-  return { entries, warnings: [...warnings].slice(0, 5) };
+  const notes = [...warnings].slice(0, 5);
+  if (lost) notes.unshift(`${lost} event${lost === 1 ? " has" : "s have"} no start date I can read, so I cannot say what day ${lost === 1 ? "it is" : "they are"} on.`);
+  return { entries, warnings: notes };
 }
 
 // ── The tool ───────────────────────────────────────────────────────────────
@@ -304,6 +315,9 @@ export function refuseAddress(value: string): string | null {
     ? null : "That is not a calendar address: it should start with https:// or webcal://. Copy the private iCal address from your calendar's settings.";
 }
 
+/** Said in our own words; anything else that is thrown is not repeated. */
+class Unreadable extends Error {}
+
 const cache = new Map<string, { at: number; text: string }>();
 export function forgetCalendars(): void { cache.clear(); }
 
@@ -311,10 +325,10 @@ async function fetchIcs(url: string, fetchFn: typeof fetch, now: number): Promis
   const had = cache.get(url);
   if (had && now - had.at < CACHE_MS) return had.text;
   const res = await fetchFn(url, { signal: AbortSignal.timeout(20_000), headers: { Accept: "text/calendar" } });
-  if (!res.ok) throw new Error(res.status === 404 || res.status === 403 ? `it answered HTTP ${res.status}, so the private address has probably been reset` : `it answered HTTP ${res.status}`);
+  if (!res.ok) throw new Unreadable(res.status === 404 || res.status === 403 ? `it answered HTTP ${res.status}, so the private address has probably been reset` : `it answered HTTP ${res.status}`);
   const text = await res.text();
-  if (text.length > MAX_BYTES) throw new Error("it is too big to read");
-  if (!/^\uFEFF?\s*BEGIN:VCALENDAR/i.test(text)) throw new Error("what is there is not a calendar: it may be the link to the web page, not the iCal address");
+  if (text.length > MAX_BYTES) throw new Unreadable("it is too big to read");
+  if (!/^\uFEFF?\s*BEGIN:VCALENDAR/i.test(text)) throw new Unreadable("what is there is not a calendar: it may be the link to the web page, not the iCal address");
   cache.set(url, { at: now, text });
   return text;
 }
@@ -334,7 +348,10 @@ export async function calendarTool(
   const days = Math.min(MAX_DAYS, Math.max(1, Math.floor(Number(input?.days ?? 7)) || 7));
 
   const all: Entry[] = [];
+  /** About the calendars, in our words. */
   const notes: string[] = [];
+  /** About events, quoting them: a stranger's words, so they stay inside the fence. */
+  const doubts: string[] = [];
   let read = 0;
   for (const [i, url] of urls.entries()) {
     const calendar = urls.length > 1 ? `calendar ${i + 1}` : "";
@@ -342,9 +359,9 @@ export async function calendarTool(
       const got = readCalendar(await fetchIcs(url, deps.fetchFn ?? fetch, now.getTime()), { fromDay, days, zone, calendar });
       read++;
       all.push(...got.entries);
-      notes.push(...got.warnings);
+      doubts.push(...got.warnings);
     } catch (err: any) {
-      const why = err?.name === "TimeoutError" ? "no answer in 20 seconds" : err?.cause?.code ?? err?.message ?? "unknown";
+      const why = err?.name === "TimeoutError" ? "no answer in 20 seconds" : err?.cause?.code ?? (err instanceof Unreadable ? err.message : "it could not be reached");
       // Never the address: it opens the calendar to anyone who has it.
       notes.push(`${calendar || "The calendar"} could not be read (${String(why).replace(/https?:\/\/\S+/g, "its address")}).`);
     }
@@ -367,6 +384,8 @@ export async function calendarTool(
     }
   }
   const span = `${dayName.format(instant({ day: fromDay, sec: 43_200 }, zone))}, ${days} day${days === 1 ? "" : "s"}, ${zone}`;
-  const body = lines.length ? lines.join("\n") : "Nothing in the calendar on these days.";
-  return `${fenceUntrusted(`calendar: ${span}`, body)}${notes.length ? `\nNot everything could be read: ${notes.join(" ")} Tell the operator.` : ""}`;
+  const body = (lines.length ? lines.join("\n") : "Nothing in the calendar on these days.") +
+    (doubts.length ? `\n\nNot certain:\n${doubts.map((d) => `- ${d}`).join("\n")}` : "");
+  const said = [...notes, ...(doubts.length ? [`${doubts.length} thing${doubts.length === 1 ? "" : "s"} in the calendar could not be read fully; see "Not certain" in the block.`] : [])];
+  return `${fenceUntrusted(`calendar: ${span}`, body)}${said.length ? `\n${said.join(" ")} Tell the operator.` : ""}`;
 }

@@ -27,12 +27,15 @@ export interface UndoEntry {
   after: string | null;
   /** Bytes kept, or null when there was no file before. */
   before: number | null;
+  /** The file's permissions before, so a script brought back can still be run. */
+  mode?: number;
 }
 
 export interface Held {
   path: string;
   before: Buffer | null;
   tooBig: boolean;
+  mode?: number;
 }
 
 export type UndoResult = { ok: true; message: string; path: string; redo: string | null } | { ok: false; message: string };
@@ -85,7 +88,7 @@ export class UndoStore {
     try {
       const st = fs.statSync(target);
       if (!st.isFile() || st.size > this.limits.maxFileBytes) return { path: target, before: null, tooBig: true };
-      return { path: target, before: fs.readFileSync(target), tooBig: false };
+      return { path: target, before: fs.readFileSync(target), tooBig: false, mode: st.mode & 0o777 };
     } catch (err: any) {
       // Unreadable is not the same as absent: undoing would delete the file.
       return { path: target, before: null, tooBig: err?.code !== "ENOENT" };
@@ -108,6 +111,7 @@ export class UndoStore {
         action,
         after: afterHash,
         before: held.before ? held.before.length : null,
+        ...(held.mode !== undefined ? { mode: held.mode } : {}),
       };
       fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
       if (held.before) fs.writeFileSync(this.blob(entry.id), held.before, { mode: 0o600 });
@@ -142,19 +146,26 @@ export class UndoStore {
         return { ok: false, message: `The kept copy of ${name} is missing, so it cannot be put back.` };
       }
     }
-    const held: Held = { path: entry.path, before: now, tooBig: false };
+    const held: Held = { ...this.hold(entry.path), path: entry.path, before: now, tooBig: false };
     try {
       if (before) {
         fs.mkdirSync(path.dirname(entry.path), { recursive: true });
         fs.writeFileSync(entry.path, before);
+        if (now === null && entry.mode !== undefined) fs.chmodSync(entry.path, entry.mode);
       } else {
         fs.rmSync(entry.path);
       }
     } catch (err: any) {
       return { ok: false, message: `Could not put ${name} back: ${err?.code ?? err?.message ?? err}` };
     }
-    this.save(this.load().filter((e) => e.id !== id));
-    const redo = this.keep(held, "undo");
+    // The file is back whatever happens next. A list that cannot be written (a
+    // full disk, another program holding it) must not be reported as "nothing
+    // was undone"; the entry left behind refuses a second go by itself.
+    let redo: UndoEntry | null = null;
+    try {
+      this.save(this.load().filter((e) => e.id !== id));
+      redo = this.keep(held, "undo");
+    } catch { /* no redo, and the undo stands */ }
     return {
       ok: true, path: entry.path, redo: redo?.id ?? null,
       message: before ? `Put ${name} back as it was.` : `Removed ${name}, which was not there before.`,

@@ -110,3 +110,25 @@ test("an entry that names a file outside the store cannot be read back through i
   const u = new UndoStore(t.store);
   for (const id of ["../../etc/passwd", "", "nope"]) assert.equal(u.undo(id).ok, false);
 });
+
+test("an undo that worked says so even when the list cannot be written afterwards", () => {
+  const t = fresh();
+  fs.writeFileSync(t.file("a.txt"), "old");
+  const u = new UndoStore(t.store);
+  const id = write(u, t.file("a.txt"), "new");
+  fs.mkdirSync(path.join(t.store, "index.json.tmp")); // the write of the list now fails
+  const out = u.undo(id);
+  assert.equal(fs.readFileSync(t.file("a.txt"), "utf-8"), "old");
+  assert.equal(out.ok, true, "not 'nothing was undone'");
+  assert.equal(out.ok && out.redo, null);
+});
+
+test("a script brought back can still be run", { skip: process.platform === "win32" }, () => {
+  const t = fresh();
+  fs.writeFileSync(t.file("go.sh"), "one", { mode: 0o755 });
+  const u = new UndoStore(t.store);
+  const id = write(u, t.file("go.sh"), "two");
+  fs.rmSync(t.file("go.sh"));
+  assert.ok(u.undo(id).ok);
+  assert.equal(fs.statSync(t.file("go.sh")).mode & 0o777, 0o755);
+});

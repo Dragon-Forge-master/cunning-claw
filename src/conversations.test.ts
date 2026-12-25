@@ -69,3 +69,21 @@ test("opening one swaps it for the one in hand, taint and all, and neither is lo
   resetHistory();
   assert.equal(conversationTainted(), false);
 });
+
+test("with history switched off, opening a past conversation does not delete the only copy of it", async () => {
+  const { listPastConversations, openPastConversation, resetHistory } = await import("./agent.js");
+  const { config } = await import("./config.js");
+  const dir = path.join(DATA_DIR, "history-archive");
+  resetHistory();
+  fs.rmSync(dir, { recursive: true, force: true });
+  setAside(dir, say("keep this", "1"), false);
+  const was = config.history.persist;
+  config.history.persist = false;
+  try {
+    assert.equal(openPastConversation(listPastConversations()[0].id), true);
+    assert.equal(fs.readdirSync(dir).length, 1);
+  } finally {
+    config.history.persist = was;
+    resetHistory();
+  }
+});

@@ -21,7 +21,8 @@ import { redact } from "./redact.js";
  * text, a message's recipient and not its words. Redacted like everything kept.
  */
 
-export type Outcome = "ran" | "refused" | "blocked" | "failed" | "approved" | "denied";
+/** "answered": a tool that changes things came back, and its answer was not one that says it worked. */
+export type Outcome = "ran" | "answered" | "refused" | "blocked" | "failed" | "approved" | "denied";
 
 export interface ActionLine {
   n: number;
@@ -45,7 +46,7 @@ const MAX_WHAT = 160;
 const FILE = /^\d{4}-\d{2}\.jsonl$/;
 
 /** Which part of a call says what it was done to. In this order; never a body, a text or a file's content. */
-const TELLING = ["command", "path", "url", "to", "query", "name", "id", "ref", "action", "box", "service", "entity_id", "provider", "direction"];
+const TELLING = ["command", "path", "url", "to", "query", "name", "id", "ref", "action", "box", "service", "entity_id", "provider", "direction", "from", "days"];
 
 export function describeCall(input: unknown): string {
   if (!input || typeof input !== "object") return "";
@@ -58,12 +59,38 @@ export function describeCall(input: unknown): string {
 
 const tidy = (s: string): string => redact(s).replace(/\s+/g, " ").trim().slice(0, MAX_WHAT);
 
-/** From what the tool answered. Only the tools' own fixed openings are read, never a stranger's text further in. */
-export function outcomeOf(answer: string): Outcome {
-  if (/^BLOCKED\b/.test(answer)) return "blocked";
-  if (/^The (?:user|operator) declined\b/.test(answer)) return "refused";
-  if (/^(?:Tool error\b|Could not\b|Failed to\b|No kept change\b|The search did not work\b)/.test(answer)) return "failed";
-  return "ran";
+/**
+ * Tools that send, change or press something, and how each says it did it.
+ * This record exists so that "I sent it" can be held against it, so for these
+ * "ran" is written only on the tool's own words for success (review, 25 Dec
+ * 2026: "No compose window is open" had been written down as ran). Null: it
+ * has no one phrase for success, so "answered" is as much as can be said.
+ */
+const CHANGES: Record<string, RegExp | null> = {
+  send_email: /^Email sent\b/, send_chat: /^(?:Sent|Message sent)\b/, x_account: /^(?:Posted as|Deleted \d+ posts?\b|<untrusted)/,
+  write_file: /^Wrote \d/, edit_file: /^Edited /, undo_change: /^(?:Put |Removed |Changes that can be undone|Nothing to undo)/,
+  remote_copy: /^Copied /, open: /^(?:Launched|Opened)\b/, skill_write: /^Wrote skill /, skill_learn: /^Added a lesson /,
+  draft_email: null, draft_chat: null, email_action: null, home_assistant: null, http_request: /^HTTP 2\d\d /, mcp_add: /^Added /,
+  site_wall: null, marketing_audience: null, delegate_code: null, remote_job: null, notify: null, memory_save: null, memory_forget: null,
+  browser_click: null, browser_type: null, browser_fill: null, browser_press: null, browser_select: null, browser_dismiss: null,
+  click_at: /^Clicked /, press_keys: null, type_on_desktop: /^Typed /, receipt_file: null, receipt_fix: null, set_timer: null,
+};
+
+const SAID_NO = /^(?:refused\b|not (?:sent|posted|added|filed)\b)/i;
+const SAID_FAILED = /^(?:tool error|could not|cannot|can't|failed to|unknown |tried to|nothing (?:was|is|to post|to delete|to change|changed|loaded)|the search did not work|no search is set up|no calendar is connected|compose is empty|[\w .:-]{0,60} failed:)/i;
+/** "No such file", "No compose window is open": for a tool that looks things up, "No matches" is an answer. */
+const SAID_NONE = /^no (?:such|\w+(?: \w+)? is (?:open|set|connected|selected)|kept change|brain|skill|job|box|project)\b/i;
+
+/** From what the tool answered. Only its own opening words are read, never a stranger's text further in. */
+export function outcomeOf(name: string, answer: string): Outcome {
+  const said = answer.trimStart();
+  if (/^BLOCKED\b/.test(said)) return "blocked";
+  if (/^The (?:user|operator) declined\b/.test(said) || SAID_NO.test(said)) return "refused";
+  const changes = name.startsWith("mcp__") ? null : CHANGES[name];
+  if (changes?.test(said)) return "ran";
+  if (SAID_FAILED.test(said) || SAID_NONE.test(said) || /^[^\n]{0,200}\bnothing was (?:run|sent|done|posted|written)\b/i.test(said)) return "failed";
+  if (changes === undefined) return "ran";
+  return /^no\b/i.test(said) ? "failed" : "answered";
 }
 
 function hashLine(l: Omit<ActionLine, "hash">): string {
@@ -81,6 +108,7 @@ export class ActionRecord {
   append(entry: { kind: ActionLine["kind"]; name: string; what: string; outcome: Outcome; by?: string }): void {
     try {
       const head = this.head ?? this.readHead();
+      if (!this.head) this.dropHalfLine();
       const at = this.now().toISOString();
       const line: Omit<ActionLine, "hash"> = {
         n: head.n + 1, at, kind: entry.kind, name: tidy(entry.name).slice(0, 80), what: tidy(entry.what),
@@ -88,7 +116,7 @@ export class ActionRecord {
       };
       const hash = hashLine(line);
       fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-      fs.appendFileSync(path.join(this.dir, `${at.slice(0, 7)}.jsonl`), `${JSON.stringify({ ...line, hash })}\n`, { mode: 0o600 });
+      fs.appendFileSync(path.join(this.dir, this.fileFor(at)), `${JSON.stringify({ ...line, hash })}\n`, { mode: 0o600 });
       this.head = { n: line.n, hash };
       // Where the end is, kept apart, so lines cut off the end are missed too.
       const file = path.join(this.dir, "head.json");
@@ -133,6 +161,26 @@ export class ActionRecord {
     // One line ahead of the note is a crash between the two writes, not a cut.
     if (head && head.n > (prev?.n ?? 0)) return broken("the end", `the last ${head.n - (prev?.n ?? 0)} line(s) are missing`);
     return { ok: true, count, since };
+  }
+
+  /** A clock put back over a month's end must not put a line before ones already written. */
+  private fileFor(at: string): string {
+    const now = `${at.slice(0, 7)}.jsonl`, last = this.files().at(-1);
+    return last && last > now ? last : now;
+  }
+
+  /**
+   * A line half written when the power went was never counted in head.json,
+   * and left there it would spoil the next one and the check for good. Only an
+   * unfinished last line goes; the note of how many there were still tells if
+   * a finished one was cut.
+   */
+  private dropHalfLine(): void {
+    const last = this.files().at(-1);
+    if (!last) return;
+    const file = path.join(this.dir, last);
+    const text = fs.readFileSync(file, "utf-8");
+    if (text && !text.endsWith("\n")) fs.writeFileSync(file, text.slice(0, text.lastIndexOf("\n") + 1), { mode: 0o600 });
   }
 
   private files(): string[] {

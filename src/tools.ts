@@ -2632,7 +2632,7 @@ async function undoTool(input: { id?: unknown }, ctx: ToolContext): Promise<stri
   const ok = await ctx.requestApproval(`Undo: put ${collapseHome(entry.path)} back as it was`, `${outsideContentWarning(ctx)}${text}`);
   if (!ok) return "The user declined the undo.";
   const out = undoStore.undo(id);
-  if (out.ok) ctx.emit("file_undone", { path: out.path, message: out.message, redo: out.redo });
+  if (out.ok) ctx.emit("file_undone", { id, path: out.path, message: out.message, redo: out.redo });
   return out.message;
 }
 

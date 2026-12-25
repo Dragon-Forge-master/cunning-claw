@@ -43,8 +43,12 @@ export function searchProviders(env: Env = process.env): SearchProvider[] {
 
 export function cleanQuery(raw: unknown): string {
   return redact(String(raw ?? ""))
-    // An address in a question can have the engine fetch it, with whatever is in it.
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, " ")
+    // An address in a question can have the engine fetch it, with whatever is
+    // in it. A site's bare name can stay ("opening times on gov.uk"); anything
+    // after it, where data would ride, cannot.
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ")
+    .replace(/\bwww\.\S+/gi, " ")
+    .replace(/\b((?:[a-z0-9-]+\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?[/?#]\S*/gi, "$1 ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, MAX_QUERY);

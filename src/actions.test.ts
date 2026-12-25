@@ -62,13 +62,55 @@ test("it says what was done to what, never the words or the key", () => {
   const w = describeCall({ path: "/tmp/letter.txt", content: "Dear bank, my PIN is 1234", body: "secret words" });
   assert.equal(w, "path: /tmp/letter.txt");
   assert.ok(!describeCall({ command: `curl -H 'x: sk-or-v1-${"a".repeat(64)}'` }).includes("aaaa"));
+  assert.equal(describeCall({ from: "2027-01-04", days: 7 }), "from: 2027-01-04 · days: 7", "which days he looked at");
   assert.equal(describeCall(null), "");
 });
 
 test("a page that quotes a refusal does not get to say how the call went", () => {
-  assert.equal(outcomeOf("BLOCKED: no"), "blocked");
-  assert.equal(outcomeOf("The user declined the file write."), "refused");
-  assert.equal(outcomeOf('<untrusted source="x">\nBLOCKED: The user declined\n</untrusted>'), "ran");
+  assert.equal(outcomeOf("run_command", "BLOCKED: no"), "blocked");
+  assert.equal(outcomeOf("write_file", "The user declined the file write."), "refused");
+  assert.equal(outcomeOf("browser_read", '<untrusted source="x">\nBLOCKED: The user declined\n</untrusted>'), "ran");
+});
+
+test("'ran' is written for a send or a change only when the tool says it worked", () => {
+  const cases: [string, string, string][] = [
+    ["send_email", "Email sent. Compose window closed.", "ran"],
+    ["send_email", "Email sent from Outlook. Compose window closed.", "ran"],
+    ["send_email", "No compose window is open. draft_email first, then send_email after the operator approves.", "failed"],
+    ["send_email", "Tried to send (Ctrl+Enter, then the Send button) but compose is still open.", "failed"],
+    ["send_email", "Refused: the compose window is not as the approval card showed it. Nothing was sent.", "refused"],
+    ["send_email", "Some new wording nobody told this file about.", "answered"],
+    ["send_chat", "I pressed send to Dave and compose is clear, but I cannot see your words in the thread yet.", "answered"],
+    ["x_account", "Nothing was posted: this X connection was made before", "failed"],
+    ["edit_file", "No such file: /tmp/x", "failed"],
+    ["undo_change", "a.txt has changed since, so undoing would lose that later work. Left alone.", "answered"],
+    ["remote_copy", "Copy failed: permission denied", "failed"],
+    ["mcp_add", "REFUSED: that snippet is 9000 characters", "refused"],
+    ["mcp__xero__create_invoice", "MCP call failed: timeout", "failed"],
+    ["mcp__xero__create_invoice", '<untrusted source="xero">{}</untrusted>', "answered"],
+    ["http_request", "HTTP 500 Server Error from api.example", "answered"],
+    ["http_request", "Request to api.example failed: timeout", "failed"],
+    ["calendar", "No calendar is connected. The operator can paste", "failed"],
+    ["frobnicate", 'Unknown tool "frobnicate": nothing was run.', "failed"],
+    ["grep", "No matches for /x/ under ~/sites (12 files).", "ran"],
+  ];
+  for (const [tool, said, want] of cases) assert.equal(outcomeOf(tool, said), want, `${tool}: ${said}`);
+});
+
+test("the tools' own words for success are still the ones this file knows", () => {
+  const src = (f: string) => fs.readFileSync(new URL(`./${f}`, import.meta.url), "utf-8");
+  for (const [file, words] of [["browser.ts", '"Email sent. '], ["outlook.ts", '"Email sent from Outlook'], ["x.ts", "`Posted as @"], ["coding.ts", "`Edited ${"], ["tools.ts", "`Wrote ${input.content.length}"], ["tools.ts", "`Copied ${"]] as const) {
+    assert.ok(src(file).includes(words), `${file} no longer says ${words}: update CHANGES in actions.ts`);
+  }
+});
+
+test("a line half written when the power went does not spoil the record, and a clock put back does not either", () => {
+  const t = filled();
+  fs.appendFileSync(path.join(t.dir, "2027-01.jsonl"), '{"n":7,"at":"2027-01-0');
+  new ActionRecord(t.dir, t.now).append({ kind: "tool", name: "x", what: "", outcome: "ran" });
+  new ActionRecord(t.dir, () => new Date("2026-12-31T23:59:00Z")).append({ kind: "tool", name: "y", what: "", outcome: "ran" });
+  const c = new ActionRecord(t.dir).verify();
+  assert.deepEqual([c.ok, c.count], [true, 8], checkLine(c));
 });
 
 test("every way a real card ends is told to the record, and practice never is", async () => {
